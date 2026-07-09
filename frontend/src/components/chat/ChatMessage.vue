@@ -1,0 +1,148 @@
+<template>
+  <div class="message-row" :class="[message.role, { light: message.light }]">
+    <div v-if="message.role === 'assistant'" class="avatar">小</div>
+    <div class="message-stack">
+      <span class="time">{{ message.time }}</span>
+      <div class="bubble-row">
+        <div class="bubble">{{ message.content }}</div>
+        <button
+          v-if="message.role === 'assistant' && voice.ttsEnabled"
+          class="play-button"
+          :class="{ playing: voice.isPlaying && voice.playingMessageId === message.id }"
+          :aria-label="voice.isPlaying && voice.playingMessageId === message.id ? '播放中...' : '播放语音'"
+          :title="voice.isPlaying && voice.playingMessageId === message.id ? '播放中...' : '点击播放语音'"
+          @click.stop="voice.isPlaying && voice.playingMessageId === message.id ? voice.stopSpeech() : voice.playSpeech(message.content, message.id)"
+        >
+          <span>{{ voice.isPlaying && voice.playingMessageId === message.id ? '⏸' : '🔊' }}</span>
+        </button>
+      </div>
+    </div>
+    <div v-if="message.role === 'user'" class="avatar user-avatar">你</div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import type { ChatMessage } from '../../types/chat'
+import { useVoiceStore } from '../../stores/voiceStore'
+
+defineProps<{ message: ChatMessage }>()
+
+const voice = useVoiceStore()
+</script>
+
+<style scoped>
+.message-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin: 10px 0;
+}
+
+.message-row.user {
+  justify-content: flex-end;
+}
+
+.avatar {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 800;
+  background: radial-gradient(circle at 35% 20%, #ead5c9, #8b7cf6);
+  box-shadow: 0 4px 12px rgba(139, 124, 246, 0.2);
+}
+
+.user-avatar {
+  background: linear-gradient(135deg, #a9d0f2, #6399db);
+  box-shadow: 0 4px 12px rgba(99, 153, 219, 0.2);
+}
+
+.message-stack {
+  max-width: min(640px, 78%);
+}
+
+.time {
+  display: block;
+  color: var(--weak);
+  font-size: 12px;
+  margin: 0 0 4px;
+}
+
+.user .time {
+  text-align: right;
+}
+
+.bubble-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.bubble {
+  padding: 12px 18px;
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--text);
+  flex: 1;
+}
+
+.user .bubble {
+  background: linear-gradient(135deg, #e8f2ff, #dce9fa);
+  border-color: #d0e2f8;
+  border-bottom-right-radius: 6px;
+}
+
+.assistant .bubble {
+  border-bottom-left-radius: 6px;
+}
+
+.light .bubble {
+  padding: 10px 16px;
+  font-size: 14px;
+  background: rgba(139, 124, 246, 0.04);
+  border-color: rgba(139, 124, 246, 0.1);
+}
+
+.play-button {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border: 0;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #c4b5fd, #a78bfa);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 0.15s, box-shadow 0.15s;
+  box-shadow: 0 2px 8px rgba(139, 124, 246, 0.2);
+}
+
+.play-button:hover {
+  transform: scale(1.1);
+}
+
+.play-button.playing {
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  box-shadow: 0 2px 12px rgba(245, 158, 11, 0.35);
+  animation: play-pulse 0.8s ease-in-out infinite;
+}
+
+.play-button span {
+  font-size: 14px;
+  line-height: 1;
+}
+
+@keyframes play-pulse {
+  0%, 100% { box-shadow: 0 2px 12px rgba(245, 158, 11, 0.35); }
+  50% { box-shadow: 0 4px 20px rgba(245, 158, 11, 0.55); }
+}
+</style>
