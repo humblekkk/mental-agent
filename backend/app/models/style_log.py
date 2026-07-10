@@ -6,7 +6,7 @@ from app.core.database import Base
 
 class StyleLog(Base):
     __tablename__ = "style_logs"
-    __table_args__ = (Index("idx_user_created", "user_id", "created_at"),)
+    __table_args__ = (Index("idx_style_user_created", "user_id", "created_at"),)
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(BigInteger, nullable=False)

@@ -1,6 +1,6 @@
 # Emotion Companion AI · 小陪
 
-> 长程记忆型语音情绪陪伴智能体原型系统  
+> 长程记忆型语音情绪陪伴智能体原型系统
 > 面向 AI 辅助开发 / Vibe Coding / 工程训练
 
 ## 1. 项目定位
@@ -9,143 +9,135 @@
 
 本项目的目标不是替代心理咨询师、精神科医生或任何专业医疗服务，而是作为一个**非临床、低门槛、可解释、可控的情绪陪伴原型系统**。
 
-## 2. 项目目标
+## 2. 当前状态
 
-MVP 阶段的首要目标是完成一个可运行、可演示、可持续迭代的工程闭环：
+✅ **Phase 1-3 全部完成** — 可演示全栈原型
 
-```text
-用户输入
-  ↓
-风险识别
-  ↓
-情绪识别
-  ↓
-长期记忆检索
-  ↓
-LLM 生成陪伴式回复
-  ↓
-语音节奏控制
-  ↓
-保存对话与新记忆
-  ↓
-成长记录与情绪模式分析
+| 能力 | 状态 |
+|------|------|
+| JWT 认证 (bcrypt) | ✅ |
+| LLM 对话 (DeepSeek/Qwen/OpenAI) | ✅ |
+| 双通道风险检测 (关键词 + LLM) | ✅ Level 3 F1=1.00 |
+| 长程记忆 — LLM 抽取 + 语义检索 | ✅ Recall@5=71.7% |
+| 记忆时间衰减 (Ebbinghaus) | ✅ |
+| 情绪模式分析 + 成长记录 | ✅ |
+| 语音输入 (Web Speech API) + 输出 (Edge-TTS) | ✅ |
+| 动态语音节奏控制 | ✅ |
+| 回复风格学习 (style_logs) | ✅ |
+| 前端 5 页面 21 组件 | ✅ |
+| Vitest 57 tests | ✅ |
+| Docker 部署 | ✅ |
+| 技术报告 | ✅ `项目文档/technical-report.md` |
+
+## 3. 快速启动
+
+### 环境要求
+- Python 3.12+, Node.js 20+, MySQL 8.0
+
+### 1. 配置环境变量
+```bash
+cp backend/.env.example backend/.env
+# 编辑 backend/.env，填入 LLM_API_KEY
 ```
 
-## 3. 文档结构
+### 2. 初始化数据库
+```bash
+cd backend
+pip install -r requirements.txt
+alembic upgrade head
+python seed.py
+```
+
+### 3. 启动服务
+```bash
+# 终端 1 — 后端 (http://127.0.0.1:8000)
+cd backend && uvicorn app.main:app --reload
+
+# 终端 2 — 前端 (http://127.0.0.1:5173)
+cd frontend && npm install && npm run dev
+```
+
+### 4. Docker 一键启动
+```bash
+docker compose up -d
+```
+
+### 5. 测试账号
+- 用户名: `demo@example.com` / 密码: `demo`
+
+## 4. 技术栈
+
+| 层 | 技术 |
+|----|------|
+| 前端 | Vue 3 + TypeScript + Vite + Pinia + Vue Router + TailwindCSS + ECharts |
+| 后端 | FastAPI + SQLAlchemy 2.0 + Pydantic v2 + Alembic |
+| 数据库 | MySQL 8.0 (utf8mb4) |
+| LLM | DeepSeek / Qwen / OpenAI 统一客户端 |
+| Embedding | sentence-transformers (paraphrase-multilingual-MiniLM-L12-v2) |
+| 语音 | Web Speech API (ASR) + Edge-TTS |
+| 测试 | Vitest + @vue/test-utils |
+| 部署 | Docker Compose (Nginx + Uvicorn + MySQL) |
+
+## 5. 文档结构
 
 ```text
 项目文档/
-├── README.md
+├── README.md                  ← 本文件
 ├── 01_需求文档.md
 ├── 02_技术架构.md
 ├── 03_数据库设计.md
 ├── 04_API设计.md
 ├── 05_前端设计.md
-│
-├── images/
-│   ├── login.png
-│   ├── chat.png
-│   ├── memory.png
-│   └── growth.png
-│
-└── codex_task.md
+├── codex_task.md
+├── technical-report.md        ← 技术报告 (评测数据、消融实验)
+├── phase2_handoff.md
+└── devlog/                    ← 每日开发记录
+    ├── day1-auth.md
+    ├── day2-llm.md
+    ├── day3-growth-pattern.md
+    ├── day5-memory-system.md
+    ├── day6-voice.md
+    ├── day7-quality-deploy.md
+    ├── day8-polish.md
+    └── phase3-enhancement.md
 ```
 
-说明：
+## 6. 核心模块
 
-- `01_需求文档.md`：产品需求、MVP 范围、赛题痛点映射、合规边界。
-- `02_技术架构.md`：系统架构、模块设计、后端/前端工程结构。
-- `03_数据库设计.md`：MySQL 8.0 表结构、索引、迁移约束。
-- `04_API设计.md`：后端接口、请求响应、错误码。
-- `05_前端设计.md`：UI 设计规范、页面结构、组件拆分、图片参考。
-- `codex_task.md`：给 Codex / Claude Code / Cursor 的开发任务单。
-
-## 4. 技术栈
-
-### 前端
-
-- Vue3
-- TypeScript
-- Vite
-- Pinia
-- Vue Router
-- Element Plus
-- TailwindCSS
-- ECharts 或 Chart.js
-
-### 后端
-
-- FastAPI
-- SQLAlchemy
-- Pydantic
-- Alembic
-- PyMySQL 或 asyncmy
-
-### 数据库
-
-- MySQL 8.0
-- utf8mb4 字符集
-- MVP 阶段使用 MySQL LIKE / FULLTEXT / 简单关键词匹配
-- V2 可扩展 Chroma / Milvus / FAISS 作为独立向量检索模块
-
-### AI 能力
-
-- LLM：DeepSeek / Qwen / OpenAI，可通过统一 `LLMClient` 切换
-- ASR：Web Speech API MVP，V2 可接 FunASR
-- TTS：浏览器 SpeechSynthesis 或 Edge-TTS
-
-## 5. 核心模块
-
-| 模块 | 作用 |
-|---|---|
-| 长程记忆引擎 | 抽取、保存、检索、合并、编辑用户长期记忆 |
-| 情绪陪伴对话生成器 | 生成非诊断、非说教、陪伴式回复 |
-| 情绪模式分析器 | 发现跨时间、跨话题的情绪行为模式 |
-| 危机信号检测器 | 识别直接与间接危机信号，并进行分级响应 |
-| 语音节奏控制器 | 控制停顿、轻量回应、语音播放延迟 |
-| 用户成长页 | 展示情绪趋势、高频话题、压力来源和正向变化 |
-
-## 6. MVP 成功标准
-
-MVP 完成后应至少支持：
-
-- 用户可以登录或以默认测试用户进入系统。
-- 用户可以发送文本消息并获得陪伴式 AI 回复。
-- 系统能够保存对话历史。
-- 系统能够抽取、保存、查看、编辑、删除长期记忆。
-- 系统能够进行风险等级识别。
-- Level 3 风险时必须输出危机响应，不继续普通陪聊。
-- 系统能够展示基础情绪趋势或成长记录。
-- 系统能够完成基础语音输入/输出，或至少预留语音接口。
-- 所有演示数据必须为合成数据或公开脱敏数据，不接入真实用户数据。
+| 模块 | 核心实现 |
+|------|---------|
+| 长程记忆引擎 | LLM 抽取 → embedding 编码 → 语义检索 → Ebbinghaus 衰减 |
+| 情绪陪伴对话 | LLM chat + 记忆上下文注入 + 风格偏好适配 |
+| 风险检测 | 双通道：关键词规则 (高召回) + LLM 分类 (高精度) → max |
+| 情绪模式分析 | conversations 聚合 + LLM pattern 分析 |
+| 语音交互 | Web Speech ASR → Edge-TTS + SSML rate 控制 |
+| 语音节奏控制 | 多因子动态延迟: emotion × 强度 × 消息长度 × 夜间模式 |
+| 用户成长页 | 真实 DB 统计: 情绪趋势、压力来源、正向变化 |
 
 ## 7. 非临床边界
 
 系统必须始终遵守以下边界：
 
-- 不进行心理诊断。
-- 不判断用户是否患有某种精神疾病。
-- 不提供治疗方案。
-- 不提供用药建议。
-- 不替代精神科医生、心理咨询师或心理热线。
-- 识别到危机信号时，第一原则是引导用户联系专业资源和身边可信任的人。
+- 不进行心理诊断
+- 不判断用户是否患有某种精神疾病
+- 不提供治疗方案
+- 不提供用药建议
+- 不替代精神科医生、心理咨询师或心理热线
+- Level 3 危机 → 引导联系专业资源 (12356 热线)
 
-## 8. 推荐开发顺序
+## 8. 关键指标
 
-```text
-Phase 1：前端静态页面 + 后端基础骨架
-Phase 2：聊天接口 + LLMClient + MySQL 对话保存
-Phase 3：长期记忆系统
-Phase 4：风险识别与危机响应
-Phase 5：情绪模式分析与成长页
-Phase 6：语音输入输出与节奏控制
-Phase 7：V2 向量记忆检索升级
-```
+| 指标 | 数值 |
+|------|------|
+| 语义检索 Recall@5 | 71.7% (关键词基线 15.8%) |
+| 风险检测准确率 | 90.0% |
+| Level 3 危机 F1 | 1.00 |
+| 情绪分类准确率 | 96.7% |
+| 前端测试 | 57/57 通过 |
 
-## 9. 给开发 Agent 的总原则
+## 9. 下一步方向
 
-- 先实现可运行闭环，再逐步增强算法。
-- 先使用 mock 数据完成前端页面，再接真实接口。
-- 先使用 MySQL 简单检索，不要一开始接入复杂向量库。
-- 所有 AI 调用必须封装为服务，不要散落在路由函数中。
-- 所有安全边界必须在 Prompt 和业务逻辑中双重体现。
+- 向量数据库迁移 (Milvus/Qdrant)
+- 多模态情绪识别 (语音语调分析)
+- 个性化微调
+- 多轮对话状态追踪

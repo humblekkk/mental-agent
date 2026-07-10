@@ -51,6 +51,23 @@ def get_user_by_id(db: Session, user_id: int) -> User | None:
     return db.scalar(select(User).where(User.id == user_id))
 
 
+def update_profile(
+    db: Session,
+    *,
+    user: User,
+    nickname: str | None = None,
+    avatar_url: str | None = None,
+) -> User:
+    """Update user profile fields. Only updates provided (non-None) values."""
+    if nickname is not None:
+        user.nickname = nickname
+    if avatar_url is not None:
+        user.avatar_url = avatar_url
+    db.commit()
+    db.refresh(user)
+    return user
+
+
 def serialize_user(user: User) -> dict[str, object]:
     token = create_access_token(user.id)
     return {

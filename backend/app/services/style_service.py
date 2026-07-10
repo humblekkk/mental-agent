@@ -135,3 +135,53 @@ def get_user_styles(db: Session, *, user_id: int, limit: int = 3) -> list[str]:
         .limit(limit)
     ).all()
     return [s.phrase for s in styles]
+
+
+def get_user_styles_detailed(
+    db: Session, *, user_id: int, limit: int = 5
+) -> list[dict[str, object]]:
+    """Return the user's top style patterns with full detail for UI display.
+
+    Returns list of dicts with category, phrase, count, and created_at.
+    """
+    styles = db.scalars(
+        select(StyleLog)
+        .where(StyleLog.user_id == user_id)
+        .order_by(desc(StyleLog.count), desc(StyleLog.created_at))
+        .limit(limit)
+    ).all()
+
+    if not styles:
+        return []
+
+    max_count = max(s.count for s in styles) if styles else 1
+
+    return [
+        {
+            "id": s.id,
+            "category": s.category or "approach",
+            "phrase": s.phrase,
+            "count": s.count,
+            "strength": round(s.count / max(max_count, 1), 2),
+            "created_at": s.created_at.isoformat() if s.created_at else "",
+        }
+        for s in styles
+    ]
+
+
+def build_style_context(style_hints: list[str]) -> str:
+    """Build a natural-language style context from style hints for prompt injection.
+
+    Instead of a flat list, produces a warm, instructional paragraph that
+    guides the LLM on how to adapt its reply style.
+    """
+    if not style_hints:
+        return ""
+
+    hints_text = "；".join(style_hints)
+
+    return (
+        "【风格提示】用户对你之前的回复风格表现出偏好。请在本次回复中自然地融入以下风格特征，"
+        "但不要刻意模仿或生硬套用——保持你本来的温暖语调，只是在这些方向上稍微靠近一些："
+        f"{hints_text}"
+    )

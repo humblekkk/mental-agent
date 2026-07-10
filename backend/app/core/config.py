@@ -16,6 +16,11 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60 * 24 * 7  # 7 days
 
+    # Qdrant
+    qdrant_url: str = Field(default="http://localhost:6333", description="Qdrant server URL")
+    qdrant_api_key: str = Field(default="", description="Qdrant API key (optional)")
+    qdrant_collection: str = Field(default="memories", description="Qdrant collection name")
+
     # LLM
     llm_provider: str = Field(default="deepseek", description="LLM provider: deepseek, qwen, openai")
     llm_api_key: str = Field(default="", description="API key for LLM provider")

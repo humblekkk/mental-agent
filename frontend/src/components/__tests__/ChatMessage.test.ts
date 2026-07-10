@@ -14,6 +14,14 @@ vi.mock('../../stores/voiceStore', () => ({
   })),
 }))
 
+// Mock chat store (now used by ChatMessage for rhythm delay + TTS rate)
+vi.mock('../../stores/chatStore', () => ({
+  useChatStore: vi.fn(() => ({
+    rhythmDelayMs: 1.2,
+    ttsRate: '+0%',
+  })),
+}))
+
 describe('ChatMessage', () => {
   it('renders user message on the right', () => {
     const msg: ChatMessageType = { id: 1, role: 'user', content: '今天心情不太好', time: '10:30' }

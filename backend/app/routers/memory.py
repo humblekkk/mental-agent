@@ -6,6 +6,7 @@ from app.models.memory import Memory
 from app.schemas.common import success
 from app.schemas.memory import MemoryCreate, MemoryUpdate
 from app.services.memory_service import (
+    _delete_from_qdrant,
     _generate_embedding,
     get_memory,
     list_memories,
@@ -63,4 +64,5 @@ def delete_memory(memory_id: int, db: Session = Depends(get_db)) -> dict[str, ob
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Memory not found")
     memory.is_deleted = True
     db.commit()
+    _delete_from_qdrant(memory_id)
     return success({"id": memory_id})

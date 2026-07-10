@@ -97,6 +97,18 @@ PATTERN_ANALYSIS_PROMPT = """分析用户最近的情绪对话记录，提取以
 对话记录（最近 30 天）：
 {conversations}"""
 
+# ── Topic Classification ──────────────────────────────────────
+
+TOPIC_CLASSIFY_PROMPT = """判断用户消息的话题类型（四选一）：
+- chitchat: 闲聊、娱乐、轻松话题
+- venting: 倾诉、表达情绪压力或负面感受
+- help_seeking: 求助、询问建议、需要具体帮助
+- daily: 日常分享、叙述事情、一般交流
+
+只输出 JSON：{{"topic": "类型"}}
+
+用户消息：{message}"""
+
 # ── Style Extraction ──────────────────────────────────────────
 
 STYLE_EXTRACTION_PROMPT = """分析以下 AI 回复使用了哪些风格特征。从用户的反馈和对话语境中，推断用户可能偏好什么样的回复风格。

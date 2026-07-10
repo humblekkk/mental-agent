@@ -1,8 +1,9 @@
 """Memory service — CRUD, keyword retrieval, and LLM-powered extraction."""
 
 import json
-import logging
+import math
 import re
+from datetime import datetime
 
 from sqlalchemy import desc, or_, select
 from sqlalchemy.orm import Session
@@ -11,8 +12,10 @@ from app.models.memory import Memory
 from app.services.embedding_service import embedding_service
 from app.services.llm_service import llm_client
 from app.services.prompts import MEMORY_EXTRACTION_PROMPT
+from app.core.logging_config import get_logger
+from app.services.vector_store import vector_store
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 MEMORY_META = {
     "profile": {"label": "用户画像", "color": "purple"},
@@ -44,7 +47,7 @@ def _tokenize_chinese(text: str) -> list[str]:
     Returns unique meaningful tokens.
     """
     # Split on non-Chinese/non-alphanumeric characters
-    raw = re.split(r'[，。！？、；：""''（）\s…—\-,\.!\?;:\s]+', text)
+    raw = re.split(r"[，。！？、；：""''（）…—\s,.!?;:\-]+", text)
     tokens: list[str] = []
     for token in raw:
         token = token.strip()
@@ -107,21 +110,57 @@ def get_memory(db: Session, *, memory_id: int, user_id: int | None = None) -> Me
 
 # ── Memory Retrieval (semantic + keyword hybrid) ────────────────
 
-# ── Time Decay ──────────────────────────────────────────────────
+# ── Time Decay (Ebbinghaus Forgetting Curve) ────────────────────
+
 
 def _time_decay(memory: Memory) -> float:
-    """Compute a time-based decay factor for memory importance.
+    """Compute time-based retention using the Ebbinghaus forgetting curve.
 
-    Memories older than 6 months decay to at most 50% weight.
-    Recent memories (within 1 day) keep full weight.
+    R = e^(-days / (importance × 30))
+
+    - importance=1 (low): half-life ≈ 21 days, drops to 0.5 after 3 weeks
+    - importance=3 (medium): half-life ≈ 62 days, drops to 0.5 after ~2 months
+    - importance=5 (high): half-life ≈ 104 days, drops to 0.5 after ~3.5 months
+
+    Uses last_accessed_at if available (memories that are frequently retrieved
+    stay "fresh"), otherwise falls back to created_at.
+
+    Returns a retention factor in [0.05, 1.0]. Memories never fully decay to zero
+    (minimum 5% retention ensures they can still be recalled if highly relevant).
     """
-    from datetime import datetime
-    created = getattr(memory, 'created_at', None)
-    if created is None:
+    # Use last_accessed_at as the reference point — memories stay fresh
+    # when they're frequently retrieved
+    ref_time = getattr(memory, 'last_accessed_at', None)
+    if ref_time is None:
+        ref_time = getattr(memory, 'created_at', None)
+    if ref_time is None:
         return 1.0
-    days = max(0, (datetime.now() - created).days)
-    # Linear decay: 1.0 at day 0 → 0.5 at day 180
-    return 1.0 - min(0.5, days / 180.0)
+
+    days = max(0, (datetime.now() - ref_time).days)
+    importance = max(1, min(5, getattr(memory, 'importance', 3)))
+
+    # Strength: higher importance → slower decay
+    # importance × 30 gives the characteristic time constant
+    strength = importance * 30.0
+
+    # Ebbinghaus exponential decay: R = e^(-t/S)
+    retention = math.exp(-days / strength)
+
+    # Floor at 0.05 — memories never fully vanish
+    return max(0.05, retention)
+
+
+def _mark_memory_accessed(memory: Memory, db: Session) -> None:
+    """Update last_accessed_at timestamp when a memory is retrieved.
+
+    This keeps frequently-used memories fresher in the decay curve.
+    Called during semantic and keyword retrieval paths.
+    """
+    try:
+        memory.last_accessed_at = datetime.now()
+        db.commit()
+    except Exception:
+        pass  # Non-critical — if it fails, decay still works with created_at
 
 
 def retrieve_relevant_memories(
@@ -133,24 +172,101 @@ def retrieve_relevant_memories(
 ) -> list[Memory]:
     """Retrieve memories relevant to the user's current message.
 
-    Strategy:
-    1. If embedding service is available → semantic (cosine similarity) retrieval.
-       Memories without embedding fall back to keyword scoring.
-    2. Otherwise → keyword-overlap scoring (importance × matched-token-count).
-    3. If no matches from either path → return top memories by importance.
+    Strategy (layered fallback):
+    1. Qdrant semantic search (if available) → fastest, most accurate.
+       Re-ranked with importance × time-decay for a personalized result.
+    2. Local embedding + cosine similarity (if embedding_service is available).
+    3. Keyword-overlap scoring (importance × matched-token-count).
+    4. Top memories by importance (last resort — no query match at all).
+
+    Retrieved memories have their last_accessed_at updated to keep them
+    fresher in the time-decay curve.
     """
+    # ── Layer 1: Qdrant semantic search ─────────────────────────
+    if vector_store.available and embedding_service.available:
+        query_vec = embedding_service.encode(message)
+        if query_vec is not None:
+            result = _qdrant_retrieval(db, user_id, query_vec, message, limit)
+            if result:
+                for mem in result:
+                    _mark_memory_accessed(mem, db)
+                return result
+
+    # ── Fallback: load all memories for local search ─────────────
     all_memories = list_memories(db, user_id=user_id, limit=200)
     if not all_memories:
         return []
 
-    # ── Semantic path ───────────────────────────────────────────
+    # ── Layer 2: Local semantic path ────────────────────────────
     if embedding_service.available:
         query_vec = embedding_service.encode(message)
         if query_vec is not None:
-            return _semantic_retrieval(all_memories, query_vec, message, limit)
+            result = _semantic_retrieval(all_memories, query_vec, message, limit)
+            for mem in result:
+                _mark_memory_accessed(mem, db)
+            return result
 
-    # ── Keyword fallback ────────────────────────────────────────
-    return _keyword_retrieval(all_memories, message, limit)
+    # ── Layer 3: Keyword fallback ───────────────────────────────
+    result = _keyword_retrieval(all_memories, message, limit)
+    for mem in result:
+        _mark_memory_accessed(mem, db)
+    return result
+
+
+def _qdrant_retrieval(
+    db: Session,
+    user_id: int,
+    query_vec: list[float],
+    message: str,
+    limit: int,
+) -> list[Memory]:
+    """Semantic retrieval via Qdrant with re-ranking.
+
+    Steps:
+    1. Search Qdrant for top candidates (2× limit for re-ranking headroom).
+    2. Fetch corresponding Memory objects from MySQL.
+    3. Re-rank: Qdrant similarity × importance × time-decay.
+    4. Return top-N.
+    """
+    # Fetch more candidates than needed — re-ranking selects the best
+    candidates = vector_store.search(query_vec, user_id, limit=limit * 3)
+    if not candidates:
+        return []
+
+    # Batch-fetch Memory objects by ID
+    memory_ids = [c["id"] for c in candidates]
+    memories = _fetch_memories_by_ids(db, memory_ids)
+    mem_by_id = {m.id: m for m in memories}
+
+    # Re-rank: combine Qdrant score with importance and time decay
+    scored: list[tuple[float, Memory]] = []
+    for c in candidates:
+        mem = mem_by_id.get(c["id"])
+        if mem is None:
+            continue
+        # Qdrant score is cosine similarity (0-1), already converted
+        qdrant_score = c["score"]
+        final_score = qdrant_score * (mem.importance / 5.0) * _time_decay(mem)
+        scored.append((final_score, mem))
+
+    scored.sort(key=lambda x: x[0], reverse=True)
+    if scored:
+        return [m for _, m in scored[:limit]]
+
+    # All Qdrant results failed to match DB records —
+    # fall back to keyword on the memories we could fetch
+    return _keyword_retrieval(memories, message, limit)
+
+
+def _fetch_memories_by_ids(db: Session, memory_ids: list[int]) -> list[Memory]:
+    """Fetch Memory objects by their database IDs."""
+    if not memory_ids:
+        return []
+    stmt = select(Memory).where(
+        Memory.id.in_(memory_ids),
+        Memory.is_deleted.is_(False),
+    )
+    return list(db.scalars(stmt))
 
 
 def _semantic_retrieval(
@@ -215,8 +331,10 @@ def _keyword_retrieval(
 def _generate_embedding(memory: Memory, db: Session) -> None:
     """Generate and persist embedding for a single memory.
 
-    Called after memory creation/update. Failures are silent —
-    retrieval falls back to keyword matching.
+    Called after memory creation/update. Stores embedding as JSON in MySQL
+    AND upserts the vector to Qdrant for fast semantic search.
+
+    Failures are silent — retrieval falls back gracefully.
     """
     if not embedding_service.available:
         return
@@ -225,11 +343,43 @@ def _generate_embedding(memory: Memory, db: Session) -> None:
         return
     try:
         import json
+
         memory.embedding = json.dumps(vec)
         db.commit()
         logger.debug("Embedding saved for memory %d", memory.id)
     except Exception as exc:
         logger.warning("Failed to persist embedding for memory %d: %s", memory.id, exc)
+
+    # Also upsert to Qdrant for fast vector search
+    _sync_to_qdrant(memory, vec)
+
+
+def _sync_to_qdrant(memory: Memory, vector: list[float] | None = None) -> None:
+    """Upsert a memory to Qdrant, (re-)generating embedding if needed."""
+    if not vector_store.available:
+        return
+    if vector is None:
+        if not embedding_service.available:
+            return
+        vector = embedding_service.encode(memory.content)
+        if vector is None:
+            return
+    vector_store.upsert(
+        point_id=memory.id,
+        vector=vector,
+        payload={
+            "user_id": memory.user_id,
+            "type": memory.type,
+            "importance": memory.importance,
+        },
+    )
+
+
+def _delete_from_qdrant(memory_id: int) -> None:
+    """Remove a memory from the Qdrant index (e.g. on soft-delete)."""
+    if not vector_store.available:
+        return
+    vector_store.delete(memory_id)
 
 
 # ── LLM Extraction ──────────────────────────────────────────────
@@ -351,7 +501,9 @@ def save_extracted_memories(
             # Boost importance if the new extraction rates it higher
             if importance > existing.importance:
                 existing.importance = importance
-                db.commit()
+            # Mark as re-accessed since the memory was relevant again
+            existing.last_accessed_at = datetime.now()
+            db.commit()
             continue
 
         memory = Memory(
@@ -360,6 +512,7 @@ def save_extracted_memories(
             content=content,
             importance=importance,
             source_conversation_id=source_conversation_id,
+            last_accessed_at=datetime.now(),
         )
         db.add(memory)
         saved.append(memory)
@@ -372,3 +525,187 @@ def save_extracted_memories(
         logger.info("Saved %d new memories for user %d", len(saved), user_id)
 
     return saved
+
+
+# ── Memory Summarization & Merging ────────────────────────────────
+
+MEMORY_MERGE_PROMPT = """将以下关于同一主题的记忆碎片合并为一条完整、自然的记忆描述。
+
+要求：
+- 保留最重要的细节，删除重复内容
+- 用 1-2 句话表达，使用自然中文
+- 如果记忆之间有矛盾，保留最新的信息
+- importance 取原始记忆中的最高值加 1（上限 5）
+
+原始记忆（每条一行）：
+{memories}
+
+输出 JSON：
+{{"content": "合并后的记忆", "type": "原始类型", "importance": 1-5}}"""
+
+
+def find_similar_memory_clusters(
+    db: Session,
+    user_id: int,
+    similarity_threshold: float = 0.85,
+    max_memories: int = 200,
+) -> list[list[Memory]]:
+    """Find clusters of highly similar memories for potential merging.
+
+    Uses Qdrant (when available) or embedding cosine similarity to find pairs
+    above the similarity threshold, then groups them into clusters.
+
+    Returns a list of clusters, each containing 2+ related Memory objects.
+    """
+    memories = list_memories(db, user_id=user_id, limit=max_memories)
+    if len(memories) < 2:
+        return []
+
+    # Only consider memories with embeddings
+    with_emb = [m for m in memories if m.embedding]
+    if len(with_emb) < 2:
+        return []
+
+    # Build similarity pairs
+    import json
+
+    pairs: list[tuple[float, Memory, Memory]] = []
+    for i in range(len(with_emb)):
+        for j in range(i + 1, len(with_emb)):
+            m_a, m_b = with_emb[i], with_emb[j]
+            sim = embedding_service.cosine_similarity(m_a.embedding, m_b.embedding)
+            if sim >= similarity_threshold:
+                pairs.append((sim, m_a, m_b))
+
+    if not pairs:
+        return []
+
+    # Union-Find to cluster memories
+    parent: dict[int, int] = {m.id: m.id for m in with_emb}
+
+    def find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(x: int, y: int) -> None:
+        rx, ry = find(x), find(y)
+        if rx != ry:
+            parent[rx] = ry
+
+    for _, m_a, m_b in pairs:
+        union(m_a.id, m_b.id)
+
+    # Collect clusters
+    clusters_map: dict[int, list[Memory]] = {}
+    for m in with_emb:
+        root = find(m.id)
+        clusters_map.setdefault(root, []).append(m)
+
+    # Return clusters with 2+ members, sorted by size desc
+    clusters = [c for c in clusters_map.values() if len(c) >= 2]
+    clusters.sort(key=len, reverse=True)
+
+    logger.info(
+        "Found %d memory clusters for user %d (from %d pairs)",
+        len(clusters),
+        user_id,
+        len(pairs),
+    )
+    return clusters
+
+
+def merge_memory_cluster(
+    db: Session,
+    memories: list[Memory],
+    user_id: int,
+) -> Memory | None:
+    """Use LLM to merge a cluster of similar memories into one.
+
+    Marks the original memories as deleted (is_deleted=True) with a note
+    pointing to the new merged memory.
+
+    Returns the new Memory object, or None if merging failed.
+    """
+    if len(memories) < 2 or not llm_client.available:
+        return None
+
+    # Build prompt with memory contents
+    mem_lines = "\n".join(
+        f"- [{m.type}] importance={m.importance}: {m.content}" for m in memories
+    )
+    prompt = MEMORY_MERGE_PROMPT.format(memories=mem_lines)
+
+    try:
+        result = llm_client.json_chat(
+            [{"role": "user", "content": prompt}],
+            temperature=0.3,
+            max_tokens=256,
+        )
+    except Exception as exc:
+        logger.error("Memory merge LLM call failed: %s", exc)
+        return None
+
+    merged_content = str(result.get("content", "")).strip()
+    merged_type = str(result.get("type", memories[0].type)).strip()
+    merged_importance = min(5, max(1, int(result.get("importance", 3))))
+
+    if not merged_content or len(merged_content) < 4:
+        logger.warning("Memory merge returned empty or too-short content")
+        return None
+
+    # Create the merged memory
+    merged = Memory(
+        user_id=user_id,
+        type=merged_type if merged_type in MEMORY_META else memories[0].type,
+        content=merged_content,
+        importance=merged_importance,
+        note=f"合并自 {len(memories)} 条相关记忆 (IDs: {', '.join(str(m.id) for m in memories)})",
+        last_accessed_at=datetime.now(),
+    )
+    db.add(merged)
+    db.commit()
+    db.refresh(merged)
+
+    # Generate embedding for the new memory
+    _generate_embedding(merged, db)
+
+    # Mark original memories as deleted
+    for m in memories:
+        m.is_deleted = True
+        m.note = f"{m.note or ''} [Merged → memory #{merged.id}]".strip()
+    db.commit()
+
+    logger.info(
+        "Merged %d memories → #%d (type=%s, importance=%d) for user %d",
+        len(memories),
+        merged.id,
+        merged.type,
+        merged.importance,
+        user_id,
+    )
+    return merged
+
+
+def auto_merge_for_user(
+    db: Session,
+    user_id: int,
+    max_clusters: int = 3,
+) -> list[Memory]:
+    """Find and merge similar memory clusters for a user.
+
+    Called after chat turns to keep the memory base clean.
+    Merges at most `max_clusters` clusters per invocation.
+
+    Returns list of newly created merged Memory objects.
+    """
+    clusters = find_similar_memory_clusters(db, user_id=user_id)
+    merged: list[Memory] = []
+
+    for cluster in clusters[:max_clusters]:
+        result = merge_memory_cluster(db, cluster, user_id)
+        if result:
+            merged.append(result)
+
+    return merged

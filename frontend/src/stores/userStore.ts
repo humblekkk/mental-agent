@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { login as loginApi, register as registerApi, type AuthUser } from '../api/auth'
+import { login as loginApi, register as registerApi, updateProfile as updateProfileApi, type AuthUser } from '../api/auth'
 
 export interface UserInfo {
   id: number
@@ -66,6 +66,14 @@ export const useUserStore = defineStore('user', {
     logout() {
       this.clearSession()
       window.location.href = '/login'
+    },
+
+    async updateNickname(nickname: string) {
+      if (!this.currentUser) return
+      const response = await updateProfileApi({ nickname })
+      const data = response.data
+      this.currentUser.nickname = data.nickname ?? data.username
+      localStorage.setItem('user', JSON.stringify(this.currentUser))
     },
 
     clearSession() {

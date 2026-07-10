@@ -6,6 +6,13 @@ vi.mock('../../api/voice', () => ({
   fetchTTSAudio: vi.fn(),
 }))
 
+vi.mock('../chatStore', () => ({
+  useChatStore: vi.fn(() => ({
+    rhythmDelayMs: 1.2,
+    ttsRate: '+0%',
+  })),
+}))
+
 import { fetchTTSAudio } from '../../api/voice'
 
 function createStore() {
@@ -74,6 +81,7 @@ describe('voiceStore', () => {
   })
 
   it('playSpeech fetches audio and sets playing state', async () => {
+    vi.useFakeTimers()
     const blobUrl = 'blob:test-tts'
     vi.mocked(fetchTTSAudio).mockResolvedValueOnce(blobUrl)
 
@@ -95,12 +103,19 @@ describe('voiceStore', () => {
 
       expect(store.isPlaying).toBe(true)
       expect(store.playingMessageId).toBe(1)
-      expect(fetchTTSAudio).toHaveBeenCalledWith({ text: '你好', voice: 'zh-CN-XiaoxiaoNeural' })
+      // fetchTTSAudio not called yet — delay hasn't elapsed
+      expect(fetchTTSAudio).not.toHaveBeenCalled()
+
+      // Advance past the rhythm delay (1.2s default)
+      await vi.advanceTimersByTimeAsync(1500)
+
+      expect(fetchTTSAudio).toHaveBeenCalledWith({ text: '你好', voice: 'zh-CN-XiaoxiaoNeural', rate: '+0%' })
 
       await playPromise
       expect(playSpy).toHaveBeenCalled()
     } finally {
       globalThis.Audio = originalAudio
+      vi.useRealTimers()
     }
   })
 

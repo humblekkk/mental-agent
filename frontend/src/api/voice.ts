@@ -10,6 +10,7 @@ export interface VoiceOption {
 export interface TTSRequest {
   text: string
   voice?: string
+  rate?: string
 }
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:8000'
@@ -35,7 +36,11 @@ export async function fetchTTSAudio(payload: TTSRequest): Promise<string> {
   const response = await fetch(`${API_BASE_URL}/api/voice/tts`, {
     method: 'POST',
     headers,
-    body: JSON.stringify(payload),
+    body: JSON.stringify({
+      text: payload.text,
+      voice: payload.voice,
+      rate: payload.rate ?? '+0%',
+    }),
   })
 
   if (!response.ok) {

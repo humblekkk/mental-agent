@@ -21,6 +21,7 @@ class Memory(Base):
     importance: Mapped[int] = mapped_column(SmallInteger, server_default=text("1"))
     source_conversation_id: Mapped[int | None] = mapped_column(BigInteger)
     embedding: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_accessed_at: Mapped[object | None] = mapped_column(DateTime, nullable=True)
     is_deleted: Mapped[bool] = mapped_column(Boolean, server_default=text("0"))
     created_at: Mapped[object] = mapped_column(DateTime, server_default=text("CURRENT_TIMESTAMP"))
     updated_at: Mapped[object] = mapped_column(

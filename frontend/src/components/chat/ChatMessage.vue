@@ -11,7 +11,7 @@
           :class="{ playing: voice.isPlaying && voice.playingMessageId === message.id }"
           :aria-label="voice.isPlaying && voice.playingMessageId === message.id ? '播放中...' : '播放语音'"
           :title="voice.isPlaying && voice.playingMessageId === message.id ? '播放中...' : '点击播放语音'"
-          @click.stop="voice.isPlaying && voice.playingMessageId === message.id ? voice.stopSpeech() : voice.playSpeech(message.content, message.id)"
+          @click.stop="handlePlay(message)"
         >
           <span>{{ voice.isPlaying && voice.playingMessageId === message.id ? '⏸' : '🔊' }}</span>
         </button>
@@ -24,10 +24,20 @@
 <script setup lang="ts">
 import type { ChatMessage } from '../../types/chat'
 import { useVoiceStore } from '../../stores/voiceStore'
+import { useChatStore } from '../../stores/chatStore'
 
 defineProps<{ message: ChatMessage }>()
 
 const voice = useVoiceStore()
+const chat = useChatStore()
+
+function handlePlay(message: ChatMessage) {
+  if (voice.isPlaying && voice.playingMessageId === message.id) {
+    voice.stopSpeech()
+  } else {
+    voice.playSpeech(message.content, message.id, chat.rhythmDelayMs, chat.ttsRate)
+  }
+}
 </script>
 
 <style scoped>

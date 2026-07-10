@@ -14,6 +14,7 @@ export interface ChatResponse {
   emotion: string
   emotion_score: number
   rhythm_delay_ms?: number
+  tts_rate?: string
   used_memories: Pick<MemoryItem, 'id' | 'type' | 'content' | 'note'>[]
   messages: ChatMessage[]
 }

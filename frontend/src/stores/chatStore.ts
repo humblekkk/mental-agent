@@ -13,7 +13,8 @@ export const useChatStore = defineStore('chat', {
     error: null as string | null,
     usedMemories: [] as Pick<MemoryItem, 'id' | 'type' | 'content' | 'note'>[],
     ttsText: '',
-    rhythmDelayMs: 1.2
+    rhythmDelayMs: 1.2,
+    ttsRate: '+0%' as string
   }),
   actions: {
     async loadHistory() {
@@ -46,6 +47,7 @@ export const useChatStore = defineStore('chat', {
         this.currentEmotion = response.data.emotion
         this.riskLevel = response.data.risk_level
         this.rhythmDelayMs = response.data.rhythm_delay_ms ?? 1.2
+        this.ttsRate = response.data.tts_rate ?? '+0%'
         this.usedMemories = response.data.used_memories
       } catch (e: any) {
         this.error = e?.message || '发送失败，请稍后重试'
