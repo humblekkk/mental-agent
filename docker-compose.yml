@@ -20,6 +20,20 @@ services:
       timeout: 5s
       retries: 12
 
+  redis:
+    image: redis:7-alpine
+    container_name: emotion-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 6
+
   qdrant:
     image: qdrant/qdrant:v1.14.0
     container_name: emotion-qdrant
@@ -63,3 +77,4 @@ services:
 volumes:
   mysql_data:
   qdrant_data:
+  redis_data:

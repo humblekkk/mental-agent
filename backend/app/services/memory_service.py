@@ -9,6 +9,7 @@ from sqlalchemy import desc, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.memory import Memory
+from app.services.cache_service import cache_service
 from app.services.embedding_service import embedding_service
 from app.services.llm_service import llm_client
 from app.services.prompts import MEMORY_EXTRACTION_PROMPT
@@ -24,6 +25,15 @@ MEMORY_META = {
     "issue": {"label": "长期困扰", "color": "orange"},
     "pattern": {"label": "情绪模式", "color": "purple"},
 }
+
+
+def _cache_memories(user_id: int, memories: list[Memory]) -> None:
+    """Cache serialised memories for rapid retrieval in subsequent turns."""
+    try:
+        serialized = [serialize_memory(m) for m in memories]
+        cache_service.set_memories(user_id, serialized)
+    except Exception:
+        pass  # Cache is best-effort, never block the main flow
 
 # ── Common Chinese stop-words (filtered during keyword extraction) ─
 _STOP_WORDS: set[str] = {
@@ -181,7 +191,20 @@ def retrieve_relevant_memories(
 
     Retrieved memories have their last_accessed_at updated to keep them
     fresher in the time-decay curve.
+
+    Cached per-user for 60s (Redis) to speed up rapid back-and-forth turns.
     """
+
+    # ── Cache check ─────────────────────────────────────────────
+    cached = cache_service.get_memories(user_id)
+    if cached is not None:
+        memories = []
+        for item in cached:
+            mem = db.get(Memory, item.get("id"))
+            if mem and not mem.is_deleted:
+                memories.append(mem)
+        if memories:
+            return memories
     # ── Layer 1: Qdrant semantic search ─────────────────────────
     if vector_store.available and embedding_service.available:
         query_vec = embedding_service.encode(message)
@@ -190,6 +213,7 @@ def retrieve_relevant_memories(
             if result:
                 for mem in result:
                     _mark_memory_accessed(mem, db)
+                _cache_memories(user_id, result)
                 return result
 
     # ── Fallback: load all memories for local search ─────────────
@@ -204,12 +228,14 @@ def retrieve_relevant_memories(
             result = _semantic_retrieval(all_memories, query_vec, message, limit)
             for mem in result:
                 _mark_memory_accessed(mem, db)
+            _cache_memories(user_id, result)
             return result
 
     # ── Layer 3: Keyword fallback ───────────────────────────────
     result = _keyword_retrieval(all_memories, message, limit)
     for mem in result:
         _mark_memory_accessed(mem, db)
+    _cache_memories(user_id, result)
     return result
 
 
@@ -523,6 +549,8 @@ def save_extracted_memories(
             db.refresh(m)
             _generate_embedding(m, db)
         logger.info("Saved %d new memories for user %d", len(saved), user_id)
+        # Invalidate cache so next retrieval picks up new memories
+        cache_service.invalidate_user(user_id)
 
     return saved
 

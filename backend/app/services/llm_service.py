@@ -1,13 +1,21 @@
 """Unified LLM Client for 小陪 Emotion Companion AI.
 
 Supports DeepSeek / Qwen / OpenAI via OpenAI-compatible SDK.
+Includes retry logic for transient errors (timeouts, connection errors).
 """
 
 import json
 import logging
+import time
 from typing import Any
 
-from openai import OpenAI
+from openai import (
+    APIConnectionError,
+    APITimeoutError,
+    APIStatusError,
+    OpenAI,
+    RateLimitError,
+)
 
 from app.core.config import settings
 
@@ -34,6 +42,9 @@ FALLBACK_EMOTION_RESULT = {
 class LLMClient:
     """Unified wrapper over OpenAI-compatible chat completions."""
 
+    MAX_RETRIES = 2
+    RETRY_BASE_DELAY = 1.0  # seconds
+
     def __init__(self) -> None:
         self.provider = settings.llm_provider
         self.model = settings.llm_model
@@ -45,6 +56,7 @@ class LLMClient:
             self._client = OpenAI(
                 api_key=settings.llm_api_key or "sk-placeholder",
                 base_url=settings.llm_base_url,
+                max_retries=0,  # We handle retries ourselves
             )
         return self._client
 
@@ -52,29 +64,53 @@ class LLMClient:
     def available(self) -> bool:
         return bool(settings.llm_api_key)
 
+    # ── Retry helpers ──────────────────────────────────────────
+
+    def _should_retry(self, exc: Exception) -> bool:
+        """Return True for transient errors that warrant a retry."""
+        if isinstance(exc, (APIConnectionError, APITimeoutError)):
+            return True
+        if isinstance(exc, RateLimitError):  # 429
+            return True
+        if isinstance(exc, APIStatusError):
+            # Retry 5xx (server errors), not 4xx (client errors)
+            return 500 <= exc.status_code < 600
+        return False
+
     # ── Public API ────────────────────────────────────────────
 
     def chat(self, messages: list[dict[str, str]], **kwargs: Any) -> str:
         """Send a chat completion request, return the reply text.
 
-        Falls back to a random pre-written reply on failure.
+        Retries on transient errors (timeout, connection, 5xx, 429).
+        Falls back to a random pre-written reply on final failure.
         """
         if not self.available:
             logger.warning("LLM not configured — using fallback reply")
             return self._fallback_reply()
 
-        try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=messages,
-                temperature=kwargs.get("temperature", 0.8),
-                max_tokens=kwargs.get("max_tokens", 512),
-            )
-            content = response.choices[0].message.content
-            return content.strip() if content else self._fallback_reply()
-        except Exception as exc:
-            logger.error("LLM chat failed: %s", exc)
-            return self._fallback_reply()
+        for attempt in range(self.MAX_RETRIES + 1):
+            try:
+                response = self.client.chat.completions.create(
+                    model=self.model,
+                    messages=messages,
+                    temperature=kwargs.get("temperature", 0.8),
+                    max_tokens=kwargs.get("max_tokens", 512),
+                )
+                content = response.choices[0].message.content
+                return content.strip() if content else self._fallback_reply()
+            except Exception as exc:
+                if attempt < self.MAX_RETRIES and self._should_retry(exc):
+                    delay = self.RETRY_BASE_DELAY * (2 ** attempt)
+                    logger.warning(
+                        "LLM chat attempt %d/%d failed, retrying in %.1fs: %s",
+                        attempt + 1, self.MAX_RETRIES + 1, delay, exc,
+                    )
+                    time.sleep(delay)
+                    continue
+                logger.error("LLM chat failed (attempt %d/%d): %s", attempt + 1, self.MAX_RETRIES + 1, exc)
+                return self._fallback_reply()
+        return self._fallback_reply()
 
     def json_chat(
         self,
@@ -83,27 +119,38 @@ class LLMClient:
     ) -> dict[str, object]:
         """Send a chat completion with structured JSON output expectation.
 
-        Tries to parse the response as JSON; falls back gracefully.
+        Retries on transient errors. Tries to parse the response as JSON;
+        falls back gracefully.
         """
         if not self.available:
             logger.warning("LLM not configured — returning fallback analysis")
             return dict(FALLBACK_EMOTION_RESULT)
 
-        try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=messages,
-                temperature=kwargs.get("temperature", 0.3),
-                max_tokens=kwargs.get("max_tokens", 256),
-                response_format={"type": "json_object"},
-            )
-            content = response.choices[0].message.content
-            if content:
-                return json.loads(content)
-        except json.JSONDecodeError as exc:
-            logger.error("LLM returned invalid JSON: %s", exc)
-        except Exception as exc:
-            logger.error("LLM json_chat failed: %s", exc)
+        for attempt in range(self.MAX_RETRIES + 1):
+            try:
+                response = self.client.chat.completions.create(
+                    model=self.model,
+                    messages=messages,
+                    temperature=kwargs.get("temperature", 0.3),
+                    max_tokens=kwargs.get("max_tokens", 256),
+                    response_format={"type": "json_object"},
+                )
+                content = response.choices[0].message.content
+                if content:
+                    return json.loads(content)
+            except json.JSONDecodeError as exc:
+                logger.error("LLM returned invalid JSON: %s", exc)
+                return dict(FALLBACK_EMOTION_RESULT)
+            except Exception as exc:
+                if attempt < self.MAX_RETRIES and self._should_retry(exc):
+                    delay = self.RETRY_BASE_DELAY * (2 ** attempt)
+                    logger.warning(
+                        "LLM json_chat attempt %d/%d failed, retrying in %.1fs: %s",
+                        attempt + 1, self.MAX_RETRIES + 1, delay, exc,
+                    )
+                    time.sleep(delay)
+                    continue
+                logger.error("LLM json_chat failed (attempt %d/%d): %s", attempt + 1, self.MAX_RETRIES + 1, exc)
 
         return dict(FALLBACK_EMOTION_RESULT)
 

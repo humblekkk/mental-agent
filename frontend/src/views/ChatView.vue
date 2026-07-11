@@ -16,7 +16,13 @@
               title="开始对话吧"
               description="和小陪说说你此刻的心情，我会认真倾听"
             />
-            <ChatMessage v-for="message in chat.messages" :key="message.id" :message="message" />
+            <ChatMessage
+              v-for="message in chat.messages"
+              :key="message.id"
+              :message="message"
+              :rated="chat.ratedMessages[message.id] ?? 0"
+              @rate="(msgId: number, rating: number) => chat.submitFeedback(msgId, rating)"
+            />
             <LoadingState v-if="chat.loading" />
           </div>
           <ChatInput v-if="chat.riskLevel < 3" :delay="chat.rhythmDelayMs" @send="chat.sendMockMessage" />

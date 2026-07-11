@@ -11,6 +11,7 @@ from app.core.logging_config import get_logger, setup_logging
 from app.core.middleware import RequestIDMiddleware, RequestLoggingMiddleware
 from app.routers.auth import router as auth_router
 from app.routers.chat import router as chat_router
+from app.routers.feedback import router as feedback_router
 from app.routers.growth import router as growth_router
 from app.routers.health import router as health_router
 from app.routers.memory import router as memory_router
@@ -44,6 +45,7 @@ app.add_middleware(RequestLoggingMiddleware)
 app.include_router(health_router, prefix="/api")
 app.include_router(auth_router, prefix="/api")
 app.include_router(chat_router, prefix="/api")
+app.include_router(feedback_router, prefix="/api")
 app.include_router(memory_router, prefix="/api")
 app.include_router(pattern_router, prefix="/api")
 app.include_router(growth_router, prefix="/api")

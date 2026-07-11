@@ -8,6 +8,7 @@ export interface ChatMessage {
   content: string
   time: string
   light?: boolean
+  feedback?: number  // +1 thumbs up, -1 thumbs down, undefined = unrated
 }
 
 export interface ChatStatePayload {

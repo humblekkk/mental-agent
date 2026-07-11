@@ -5,6 +5,23 @@
       <span class="time">{{ message.time }}</span>
       <div class="bubble-row">
         <div class="bubble">{{ message.content }}</div>
+        <!-- Feedback buttons: only for assistant messages -->
+        <template v-if="message.role === 'assistant'">
+          <button
+            class="feedback-btn"
+            :class="{ active: rated === 1 }"
+            :aria-label="rated === 1 ? '已点赞' : '点赞'"
+            :title="rated === 1 ? '已点赞' : '回复有帮助'"
+            @click.stop="emit('rate', message.id, rated === 1 ? 0 : 1)"
+          >👍</button>
+          <button
+            class="feedback-btn"
+            :class="{ active: rated === -1 }"
+            :aria-label="rated === -1 ? '已点踩' : '点踩'"
+            :title="rated === -1 ? '已点踩' : '回复不够好'"
+            @click.stop="emit('rate', message.id, rated === -1 ? 0 : -1)"
+          >👎</button>
+        </template>
         <button
           v-if="message.role === 'assistant' && voice.ttsEnabled"
           class="play-button"
@@ -26,7 +43,14 @@ import type { ChatMessage } from '../../types/chat'
 import { useVoiceStore } from '../../stores/voiceStore'
 import { useChatStore } from '../../stores/chatStore'
 
-defineProps<{ message: ChatMessage }>()
+const props = defineProps<{
+  message: ChatMessage
+  rated?: number
+}>()
+
+const emit = defineEmits<{
+  rate: [messageId: number, rating: number]
+}>()
 
 const voice = useVoiceStore()
 const chat = useChatStore()
@@ -46,6 +70,8 @@ function handlePlay(message: ChatMessage) {
   align-items: flex-end;
   gap: 10px;
   margin: 10px 0;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 100px;
 }
 
 .message-row.user {
@@ -119,6 +145,32 @@ function handlePlay(message: ChatMessage) {
   font-size: 14px;
   background: rgba(139, 124, 246, 0.04);
   border-color: rgba(139, 124, 246, 0.1);
+}
+
+.feedback-btn {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 0.15s, opacity 0.15s;
+  opacity: 0.45;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.feedback-btn:hover {
+  transform: scale(1.15);
+  opacity: 0.85;
+}
+
+.feedback-btn.active {
+  opacity: 1;
+  background: rgba(139, 124, 246, 0.12);
 }
 
 .play-button {

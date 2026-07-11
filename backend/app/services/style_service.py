@@ -14,6 +14,7 @@ from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from app.models.style_log import StyleLog
+from app.services.cache_service import cache_service
 from app.services.llm_service import llm_client
 from app.services.prompts import STYLE_EXTRACTION_PROMPT
 
@@ -95,6 +96,7 @@ def upsert_style(db: Session, *, user_id: int, phrase: str, category: str) -> St
         existing.count += 1  # type: ignore[operator]
         existing.created_at = datetime.now()
         db.commit()
+        cache_service.invalidate_user(user_id)
         return existing
 
     # Prune old styles if over limit
@@ -113,11 +115,13 @@ def upsert_style(db: Session, *, user_id: int, phrase: str, category: str) -> St
         if oldest:
             db.delete(oldest)
             db.commit()
+            cache_service.invalidate_user(user_id)
 
     style = StyleLog(user_id=user_id, phrase=phrase, category=category)
     db.add(style)
     db.commit()
     db.refresh(style)
+    cache_service.invalidate_user(user_id)
     return style
 
 
@@ -127,14 +131,21 @@ def get_user_styles(db: Session, *, user_id: int, limit: int = 3) -> list[str]:
     """Return the user's top style phrases for prompt injection.
 
     Returns list of style phrase strings, ordered by count descending.
+    Cached for 10 minutes via Redis.
     """
+    cached = cache_service.get_styles(user_id)
+    if cached is not None:
+        return [s for s in cached[:limit] if isinstance(s, str)]
+
     styles = db.scalars(
         select(StyleLog)
         .where(StyleLog.user_id == user_id)
         .order_by(desc(StyleLog.count), desc(StyleLog.created_at))
         .limit(limit)
     ).all()
-    return [s.phrase for s in styles]
+    result = [s.phrase for s in styles]
+    cache_service.set_styles(user_id, result)
+    return result
 
 
 def get_user_styles_detailed(

@@ -157,3 +157,93 @@ class TestProfileAPI:
         )
         assert resp.status_code == 200
         assert resp.json()["data"]["nickname"] == "Authed User"
+
+
+class TestFeedbackAPI:
+    def test_submit_feedback(self, client: TestClient):
+        """Submit a thumbs-up rating for an assistant message."""
+        # Create a conversation via chat endpoint so we have an assistant message
+        chat_resp = client.post(
+            "/api/chat",
+            json={"user_id": 1, "message": "hello", "voice_input": False},
+        )
+        assert chat_resp.status_code == 200
+        messages = chat_resp.json()["data"]["messages"]
+        assistant_msg = next(m for m in messages if m["role"] == "assistant")
+
+        resp = client.post(
+            "/api/feedback",
+            json={
+                "user_id": 1,
+                "conversation_id": assistant_msg["id"],
+                "rating": 1,
+            },
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["code"] == 0
+        assert data["data"]["rating"] == 1
+        assert data["data"]["conversation_id"] == assistant_msg["id"]
+
+    def test_submit_feedback_negative(self, client: TestClient):
+        """Submit a thumbs-down rating."""
+        chat_resp = client.post(
+            "/api/chat",
+            json={"user_id": 1, "message": "test", "voice_input": False},
+        )
+        messages = chat_resp.json()["data"]["messages"]
+        assistant_msg = next(m for m in messages if m["role"] == "assistant")
+
+        resp = client.post(
+            "/api/feedback",
+            json={
+                "user_id": 1,
+                "conversation_id": assistant_msg["id"],
+                "rating": -1,
+            },
+        )
+        assert resp.status_code == 200
+        assert resp.json()["data"]["rating"] == -1
+
+    def test_get_feedback_summary(self, client: TestClient):
+        """Feedback summary endpoint returns aggregated stats."""
+        # Create two conversations and rate them
+        chat1 = client.post(
+            "/api/chat",
+            json={"user_id": 1, "message": "msg1", "voice_input": False},
+        )
+        assistant1 = next(
+            m for m in chat1.json()["data"]["messages"] if m["role"] == "assistant"
+        )
+        client.post(
+            "/api/feedback",
+            json={"user_id": 1, "conversation_id": assistant1["id"], "rating": 1},
+        )
+
+        chat2 = client.post(
+            "/api/chat",
+            json={"user_id": 1, "message": "msg2", "voice_input": False},
+        )
+        assistant2 = next(
+            m for m in chat2.json()["data"]["messages"] if m["role"] == "assistant"
+        )
+        client.post(
+            "/api/feedback",
+            json={"user_id": 1, "conversation_id": assistant2["id"], "rating": -1},
+        )
+
+        resp = client.get("/api/feedback/summary?user_id=1")
+        assert resp.status_code == 200
+        data = resp.json()["data"]
+        assert data["total"] == 2
+        assert data["thumbs_up"] == 1
+        assert data["thumbs_down"] == 1
+
+    def test_submit_feedback_invalid_rating(self, client: TestClient):
+        """Rating outside [-1, 1] range is rejected."""
+        resp = client.post(
+            "/api/feedback",
+            json={"user_id": 1, "conversation_id": 1, "rating": 5},
+        )
+        assert resp.status_code == 422
+

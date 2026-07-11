@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { sendMessage, getChatHistory } from '../api/chat'
+import { submitFeedback } from '../api/feedback'
 import { useUserStore } from './userStore'
 import type { ChatMessage } from '../types/chat'
 import type { MemoryItem } from '../types/memory'
@@ -14,7 +15,8 @@ export const useChatStore = defineStore('chat', {
     usedMemories: [] as Pick<MemoryItem, 'id' | 'type' | 'content' | 'note'>[],
     ttsText: '',
     rhythmDelayMs: 1.2,
-    ttsRate: '+0%' as string
+    ttsRate: '+0%' as string,
+    ratedMessages: {} as Record<number, number>
   }),
   actions: {
     async loadHistory() {
@@ -27,6 +29,23 @@ export const useChatStore = defineStore('chat', {
         this.messages = res.data.items ?? []
       } catch (e: any) {
         this.error = e?.message || '加载对话历史失败'
+      }
+    },
+
+    async submitFeedback(conversationId: number, rating: number) {
+      const userStore = useUserStore()
+      const userId = userStore.currentUser?.id ?? 1
+      this.error = null
+      try {
+        await submitFeedback({ user_id: userId, conversation_id: conversationId, rating })
+        if (rating === 0) {
+          delete this.ratedMessages[conversationId]
+        } else {
+          this.ratedMessages[conversationId] = rating
+        }
+      } catch (e: any) {
+        // Feedback is non-critical — silent failure
+        console.warn('Feedback submission failed:', e?.message)
       }
     },
 

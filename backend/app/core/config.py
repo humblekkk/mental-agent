@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60 * 24 * 7  # 7 days
 
+    # Redis
+    redis_url: str = Field(default="redis://localhost:6379/0", description="Redis URL for caching")
+    redis_enabled: bool = Field(default=True, description="Enable Redis caching")
+
     # Qdrant
     qdrant_url: str = Field(default="http://localhost:6333", description="Qdrant server URL")
     qdrant_api_key: str = Field(default="", description="Qdrant API key (optional)")

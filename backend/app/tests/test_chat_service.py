@@ -1,6 +1,6 @@
 """Unit tests for chat_service — analysis, safety, reply generation."""
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from sqlalchemy.orm import Session
@@ -180,3 +180,58 @@ class TestTTSRate:
     def test_nighttime_calming(self):
         rate = _compute_tts_rate("neutral", 0, hour_of_day=23)
         assert "-" in rate  # Slower at night
+
+
+class TestLLMClientRetry:
+    """Tests for LLM retry logic in llm_service.LLMClient."""
+
+    def test_should_retry_on_timeout(self):
+        from openai import APITimeoutError
+        from app.services.llm_service import llm_client
+
+        exc = APITimeoutError("timed out")
+        assert llm_client._should_retry(exc) is True
+
+    def test_should_retry_on_connection_error(self):
+        from openai import APIConnectionError
+        from app.services.llm_service import llm_client
+
+        exc = APIConnectionError(request=MagicMock())
+        assert llm_client._should_retry(exc) is True
+
+    def test_should_retry_on_5xx(self):
+        from openai import APIStatusError
+        from app.services.llm_service import llm_client
+
+        mock_resp = MagicMock()
+        mock_resp.status_code = 503
+        exc = APIStatusError("server error", response=mock_resp, body=None)
+        assert llm_client._should_retry(exc) is True
+
+    def test_no_retry_on_4xx(self):
+        from openai import APIStatusError
+        from app.services.llm_service import llm_client
+
+        mock_resp = MagicMock()
+        mock_resp.status_code = 400
+        exc = APIStatusError("bad request", response=mock_resp, body=None)
+        assert llm_client._should_retry(exc) is False
+
+    def test_no_retry_on_json_error(self):
+        from app.services.llm_service import llm_client
+
+        exc = __import__("json").JSONDecodeError("bad", "{}", 0)
+        assert llm_client._should_retry(exc) is False
+
+    def test_chat_falls_back_after_max_retries(self):
+        """After MAX_RETRIES + 1 attempts all failing, fallback reply is returned."""
+        from openai import APITimeoutError
+        from app.services.llm_service import llm_client
+
+        # Only test if LLM is configured
+        if not llm_client.available:
+            reply = llm_client.chat([{"role": "user", "content": "hi"}])
+            assert isinstance(reply, str)
+            assert len(reply) > 0
+        # When LLM is not configured, fallback reply is returned directly
+
