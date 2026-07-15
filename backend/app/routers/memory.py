@@ -2,7 +2,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.deps import get_current_user
 from app.models.memory import Memory
+from app.models.user import User
 from app.schemas.common import success
 from app.schemas.memory import MemoryCreate, MemoryUpdate
 from app.services.memory_service import (
@@ -19,19 +21,23 @@ router = APIRouter(prefix="/memory", tags=["memory"])
 
 @router.get("")
 def list_memory(
-    user_id: int = Query(default=1),
+    current_user: User = Depends(get_current_user),
     type: str | None = Query(default=None),
     keyword: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> dict[str, object]:
-    items = list_memories(db, user_id=user_id, memory_type=type, keyword=keyword)
+    items = list_memories(db, user_id=current_user.id, memory_type=type, keyword=keyword)
     return success({"items": [serialize_memory(item) for item in items]})
 
 
 @router.post("")
-def create_memory(payload: MemoryCreate, db: Session = Depends(get_db)) -> dict[str, object]:
+def create_memory(
+    payload: MemoryCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
     memory = Memory(
-        user_id=payload.user_id,
+        user_id=current_user.id,
         type=payload.type,
         content=payload.content,
         note=payload.note,
@@ -45,10 +51,17 @@ def create_memory(payload: MemoryCreate, db: Session = Depends(get_db)) -> dict[
 
 
 @router.put("/{memory_id}")
-def update_memory(memory_id: int, payload: MemoryUpdate, db: Session = Depends(get_db)) -> dict[str, object]:
+def update_memory(
+    memory_id: int,
+    payload: MemoryUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
     memory = get_memory(db, memory_id=memory_id)
     if memory is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Memory not found")
+    if memory.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
     update_data = payload.model_dump(exclude_unset=True)
     for key, value in update_data.items():
         setattr(memory, key, value)
@@ -58,10 +71,16 @@ def update_memory(memory_id: int, payload: MemoryUpdate, db: Session = Depends(g
 
 
 @router.delete("/{memory_id}")
-def delete_memory(memory_id: int, db: Session = Depends(get_db)) -> dict[str, object]:
+def delete_memory(
+    memory_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
     memory = get_memory(db, memory_id=memory_id)
     if memory is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Memory not found")
+    if memory.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
     memory.is_deleted = True
     db.commit()
     _delete_from_qdrant(memory_id)

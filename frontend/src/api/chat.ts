@@ -3,7 +3,6 @@ import type { ChatMessage } from '../types/chat'
 import type { MemoryItem } from '../types/memory'
 
 export interface ChatRequest {
-  user_id: number
   message: string
   voice_input: boolean
 }
@@ -26,6 +25,6 @@ export function sendMessage(payload: ChatRequest) {
   })
 }
 
-export function getChatHistory(userId: number, limit = 30) {
-  return request<{ items: ChatMessage[] }>(`/api/chat/history?user_id=${userId}&limit=${limit}`)
+export function getChatHistory(limit = 30) {
+  return request<{ items: ChatMessage[] }>(`/api/chat/history?limit=${limit}`)
 }

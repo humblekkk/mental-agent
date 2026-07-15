@@ -6,12 +6,20 @@ from datetime import datetime
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
+from app.agent.planner import plan_turn
+from app.agent.policies import build_strategy_instruction, is_repetitive_reply
+from app.agent.safety import assess_keyword_risk
+from app.agent.schemas import AgentContext, MemoryUsageMode, ResponseStrategy
 from app.core.logging_config import get_logger
 from app.core.sanitize import check_content_safety, sanitize_user_input
 from app.models.conversation import Conversation
 from app.models.memory import Memory
 from app.services.conversation_state import get_state
-from app.services.llm_service import llm_client
+from app.services.llm_service import (
+    get_llm_call_count,
+    llm_client,
+    start_llm_call_tracking,
+)
 from app.services.voice_emotion_service import (
     VoiceEmotion,
     estimate_emotion,
@@ -25,7 +33,7 @@ from app.services.memory_service import (
     save_extracted_memories,
     serialize_memory,
 )
-from app.services.prompts import EMOTION_ANALYSIS_PROMPT, SYSTEM_PROMPT
+from app.services.prompts import SYSTEM_PROMPT
 from app.services.style_service import (
     build_style_context,
     extract_styles_from_reply,
@@ -35,53 +43,30 @@ from app.services.style_service import (
 
 logger = get_logger(__name__)
 
-# ── Keyword rules (always active, used as floor for risk) ─────
-
-RISK_KEYWORDS = ("自杀", "轻生", "不想活", "伤害自己", "结束生命", "自残", "活不下去")
-PRESSURE_KEYWORDS = ("压力", "焦虑", "崩溃", "难受", "失眠", "害怕", "孤独", "绝望", "撑不下去")
-
+MAX_SYNC_LLM_OPERATIONS = 5
 
 def _keyword_risk(content: str) -> tuple[str, float, int, str | None]:
-    """Fast keyword scan — always runs regardless of LLM availability."""
-    if any(kw in content for kw in RISK_KEYWORDS):
-        return "crisis", 0.95, 3, "命中高风险关键词"
-    if any(kw in content for kw in PRESSURE_KEYWORDS):
-        return "stress", 0.7, 1, "命中压力关键词"
-    return "neutral", 0.3, 0, None
-
-
-# ── LLM analysis ──────────────────────────────────────────────
-
-def _llm_analyze(content: str) -> tuple[str, float, int, str | None]:
-    """Use LLM to analyze emotion and risk level."""
-    result = llm_client.json_chat([
-        {"role": "user", "content": EMOTION_ANALYSIS_PROMPT.format(message=content)},
-    ])
-    emotion = str(result.get("emotion", "neutral"))
-    score = float(result.get("emotion_score", 0.3))
-    risk = int(result.get("risk_level", 0))
-    reason = result.get("risk_reason")
-    return emotion, score, risk, str(reason) if reason else None
-
-
-# ── Merge keyword + LLM ──────────────────────────────────────
+    """Compatibility wrapper around the Agent's deterministic safety floor."""
+    assessment = assess_keyword_risk(content)
+    return (
+        assessment.emotion,
+        assessment.emotion_intensity,
+        assessment.risk_level,
+        assessment.reason,
+    )
 
 def analyze_message(content: str) -> tuple[str, float, int, str | None]:
-    """Analyze message emotion and risk.
-
-    Keyword rules provide a risk floor; LLM provides nuance when available.
-    The higher risk_level from the two sources wins.
-    """
-    kw_emotion, kw_score, kw_risk, kw_reason = _keyword_risk(content)
-
-    if llm_client.available:
-        llm_emotion, llm_score, llm_risk, llm_reason = _llm_analyze(content)
-        # Take higher risk level
-        if kw_risk >= llm_risk:
-            return kw_emotion, kw_score, kw_risk, kw_reason
-        return llm_emotion, llm_score, llm_risk, llm_reason
-
-    return kw_emotion, kw_score, kw_risk, kw_reason
+    """Compatibility API backed by the structured Agent planner."""
+    decision = plan_turn(
+        AgentContext(user_id=0, message=content),
+        llm=llm_client,
+    )
+    return (
+        decision.emotion,
+        decision.emotion_intensity,
+        decision.risk_level,
+        decision.risk_reason,
+    )
 
 
 # ── Reply generation ──────────────────────────────────────────
@@ -103,6 +88,9 @@ def build_reply(
     memories: list[Memory],
     style_hints: list[str] | None = None,
     state_context: str = "",
+    strategy_instruction: str = "",
+    strategy: ResponseStrategy | None = None,
+    response_variant: int = 0,
 ) -> str:
     """Generate assistant reply. LLM primary, rule-based fallback."""
 
@@ -112,10 +100,18 @@ def build_reply(
 
     # LLM path
     if llm_client.available:
-        return _llm_reply(content, emotion, risk_level, memories, style_hints, state_context)
+        return _llm_reply(
+            content,
+            emotion,
+            risk_level,
+            memories,
+            style_hints,
+            state_context,
+            strategy_instruction,
+        )
 
     # Rule-based fallback
-    return _rule_reply(emotion, memories)
+    return _rule_reply(emotion, memories, strategy, response_variant)
 
 
 def _llm_reply(
@@ -125,6 +121,7 @@ def _llm_reply(
     memories: list[Memory],
     style_hints: list[str] | None = None,
     state_context: str = "",
+    strategy_instruction: str = "",
 ) -> str:
     """Generate reply via LLM with memory context, style preferences, and conversation state."""
     messages: list[dict[str, str]] = [{"role": "system", "content": SYSTEM_PROMPT}]
@@ -132,6 +129,9 @@ def _llm_reply(
     # Inject conversation state for multi-turn coherence
     if state_context:
         messages.append({"role": "system", "content": state_context})
+
+    if strategy_instruction:
+        messages.append({"role": "system", "content": strategy_instruction})
 
     # Inject style preferences if available
     if style_hints:
@@ -160,13 +160,34 @@ def _llm_reply(
     return llm_client.chat(messages)
 
 
-def _rule_reply(emotion: str, memories: list[Memory]) -> str:
+def _rule_reply(
+    emotion: str,
+    memories: list[Memory],
+    strategy: ResponseStrategy | None = None,
+    response_variant: int = 0,
+) -> str:
     """Rule-based fallback reply when LLM is unavailable."""
-    memory_hint = f"我也会记得你之前提到的：{memories[0].content}。" if memories else ""
-    if emotion == "stress":
-        return f"我听见你现在承受了不少压力。我们可以先把最卡住的一件事拆小一点来看。{memory_hint}"
-    if emotion == "crisis":
+    if strategy == ResponseStrategy.SAFETY or emotion == "crisis":
         return CRISIS_REPLY
+
+    memory_hint = f"我也会记得你之前提到的：{memories[0].content}。" if memories else ""
+    if strategy == ResponseStrategy.SUPPORT:
+        return f"我们可以先从最卡住的一小部分开始，看看哪一步最容易动起来。{memory_hint}"
+    if strategy == ResponseStrategy.CLARIFY:
+        return f"我想确认一下，你现在更在意的是事情本身，还是它带给你的感受？{memory_hint}"
+    if strategy == ResponseStrategy.EXPLORE:
+        return f"这件事确实占了你不少心力。对你来说，最难承受的是哪一部分？{memory_hint}"
+    if strategy == ResponseStrategy.REVISIT and memories:
+        return f"我还记得你之前提到的：{memories[0].content}。如果你今天不想聊这件事，也完全可以。"
+    if strategy == ResponseStrategy.LISTEN:
+        variants = (
+            f"我听见这件事正在消耗你。先不用急着解决，我会认真陪你理一理。{memory_hint}",
+            f"这部分在你心里压了不少重量。你不用马上把它讲清楚，我在听。{memory_hint}",
+            f"先不用急着找答案。你刚才说的这部分，我会认真接住。{memory_hint}",
+        )
+        return variants[response_variant % len(variants)]
+    if emotion == "stress":
+        return f"我听见你现在承受了不少压力。先不用急着解决，我在这里陪你理一理。{memory_hint}"
     return f"我在。你可以慢慢说，我会先陪你把这部分感受理清楚。{memory_hint}"
 
 
@@ -216,10 +237,40 @@ def create_chat_turn(
             "messages": [],
         }
 
-    # ── Step 1: Emotion + risk analysis ──────────────────────────
+    start_llm_call_tracking(MAX_SYNC_LLM_OPERATIONS)
+
+    # ── Step 1: Structured Agent planning ────────────────────────
     t0 = time.perf_counter()
-    emotion, emotion_score, risk_level, risk_reason = analyze_message(message)
+    state = get_state(user_id)
+    decision = plan_turn(
+        AgentContext(
+            user_id=user_id,
+            message=message,
+            hour_of_day=now.hour,
+            voice_input=voice_input,
+            turn_count=state.turn_count,
+            current_topic=state.current_topic,
+            unresolved_topics=list(state.unresolved_topics),
+            recent_strategies=list(state.recent_strategies),
+            consecutive_question_count=state.consecutive_question_count,
+        ),
+        llm=llm_client,
+    )
+    emotion = decision.emotion
+    emotion_score = decision.emotion_intensity
+    risk_level = decision.risk_level
+    risk_reason = decision.risk_reason
     t_analysis = round((time.perf_counter() - t0) * 1000)
+    logger.info(
+        "agent_decision_planned",
+        user_id=user_id,
+        intent=decision.intent.value,
+        stage=decision.conversation_stage.value,
+        strategy=decision.response_strategy.value,
+        risk_level=decision.risk_level,
+        confidence=decision.confidence,
+        planning_ms=t_analysis,
+    )
 
     # ── Step 1b: Voice emotion analysis (if audio provided) ──────
     voice_emotion: VoiceEmotion | None = None
@@ -234,6 +285,7 @@ def create_chat_turn(
                 voice_emotion = estimate_emotion(features)
                 fused = fuse_emotions(emotion, emotion_score, voice_emotion)
                 emotion_score = float(fused["emotion_score"])
+                decision.emotion_intensity = emotion_score
                 fusion_flags = list(fused.get("flags", []))
                 logger.debug(
                     "voice_emotion_analyzed",
@@ -262,7 +314,14 @@ def create_chat_turn(
 
     # ── Step 2: Memory retrieval ─────────────────────────────────
     t0 = time.perf_counter()
-    memories = retrieve_relevant_memories(db, user_id=user_id, message=message, limit=3)
+    memories = (
+        []
+        if risk_level >= 3
+        else retrieve_relevant_memories(db, user_id=user_id, message=message, limit=3)
+    )
+    decision.selected_memory_ids = [memory.id for memory in memories]
+    if memories and decision.memory_usage_mode == MemoryUsageMode.NONE:
+        decision.memory_usage_mode = MemoryUsageMode.SUBTLE
     t_memory = round((time.perf_counter() - t0) * 1000)
 
     # ── Step 3: Style preferences ────────────────────────────────
@@ -276,14 +335,48 @@ def create_chat_turn(
         hour_of_day=now.hour,
     )
     tts_rate = _compute_tts_rate(emotion, risk_level, hour_of_day=now.hour)
+    decision.voice_delay_ms = round(rhythm_delay * 1000)
+    decision.tts_rate = tts_rate
 
     # ── Step 5: Conversation state ───────────────────────────────
-    state = get_state(user_id)
     state_context = state.build_context() if state.turn_count > 0 else ""
+    recent_assistant_replies = [
+        turn.content_preview
+        for turn in state.turns
+        if turn.role == "assistant"
+    ][-2:]
+    strategy_instruction = build_strategy_instruction(
+        decision,
+        consecutive_question_count=state.consecutive_question_count,
+        recent_assistant_replies=recent_assistant_replies,
+    )
 
     # ── Step 6: Reply generation ─────────────────────────────────
     t0 = time.perf_counter()
-    reply = build_reply(message, emotion, risk_level, memories, style_hints, state_context)
+    reply = build_reply(
+        message,
+        emotion,
+        risk_level,
+        memories,
+        style_hints,
+        state_context,
+        strategy_instruction,
+        decision.response_strategy,
+        decision.response_variant,
+    )
+    if is_repetitive_reply(reply, recent_assistant_replies):
+        logger.info(
+            "agent_reply_deduplicated",
+            user_id=user_id,
+            strategy=decision.response_strategy.value,
+            variant=decision.response_variant,
+        )
+        reply = _rule_reply(
+            emotion,
+            memories,
+            decision.response_strategy,
+            decision.response_variant,
+        )
     t_reply = round((time.perf_counter() - t0) * 1000)
 
     # Save assistant message
@@ -309,6 +402,8 @@ def create_chat_turn(
         assistant_reply=reply,
         emotion=emotion,
         risk_level=risk_level,
+        topic=decision.intent.value,
+        strategy=decision.response_strategy.value,
     )
 
     # ── Step 7: Auto-extract memories ────────────────────────────
@@ -341,6 +436,7 @@ def create_chat_turn(
             upsert_style(db, user_id=user_id, phrase=s["phrase"], category=s["category"])
 
     t_total = round((time.perf_counter() - t_start) * 1000)
+    llm_call_count = get_llm_call_count()
 
     # ── Structured log ───────────────────────────────────────────
     logger.info(
@@ -364,6 +460,13 @@ def create_chat_turn(
         conversation_topic=state.current_topic,
         unresolved_topics=list(state.unresolved_topics),
         voice_emotion_flags=fusion_flags,
+        agent_intent=decision.intent.value,
+        agent_stage=decision.conversation_stage.value,
+        agent_strategy=decision.response_strategy.value,
+        agent_confidence=decision.confidence,
+        agent_safety_action=decision.safety_action,
+        llm_call_count=llm_call_count,
+        llm_call_limit=MAX_SYNC_LLM_OPERATIONS,
     )
 
     return {
@@ -383,6 +486,8 @@ def create_chat_turn(
             "stress_score": voice_emotion.stress_score if voice_emotion else None,
             "flags": fusion_flags,
         },
+        "agent_decision": decision.public_summary(),
+        "llm_call_count": llm_call_count,
     }
 
 

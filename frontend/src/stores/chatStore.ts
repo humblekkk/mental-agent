@@ -21,11 +21,10 @@ export const useChatStore = defineStore('chat', {
   actions: {
     async loadHistory() {
       const userStore = useUserStore()
-      const userId = userStore.currentUser?.id
-      if (!userId) return
+      if (!userStore.currentUser?.id) return
       this.error = null
       try {
-        const res = await getChatHistory(userId, 50)
+        const res = await getChatHistory(50)
         this.messages = res.data.items ?? []
       } catch (e: any) {
         this.error = e?.message || '加载对话历史失败'
@@ -33,11 +32,9 @@ export const useChatStore = defineStore('chat', {
     },
 
     async submitFeedback(conversationId: number, rating: number) {
-      const userStore = useUserStore()
-      const userId = userStore.currentUser?.id ?? 1
       this.error = null
       try {
-        await submitFeedback({ user_id: userId, conversation_id: conversationId, rating })
+        await submitFeedback({ conversation_id: conversationId, rating })
         if (rating === 0) {
           delete this.ratedMessages[conversationId]
         } else {
@@ -56,9 +53,7 @@ export const useChatStore = defineStore('chat', {
       this.loading = true
       this.error = null
       try {
-        const userStore = useUserStore()
-        const userId = userStore.currentUser?.id ?? 1
-        const response = await sendMessage({ user_id: userId, message: content, voice_input: voiceInput })
+        const response = await sendMessage({ message: content, voice_input: voiceInput })
         const [userMessage, assistantMessage] = response.data.messages
         this.messages = this.messages.filter((message) => message.id !== localUserMessage.id)
         if (userMessage) this.messages.push(userMessage)

@@ -1,7 +1,6 @@
 import { request } from './request'
 
 export interface FeedbackRequest {
-  user_id: number
   conversation_id: number
   rating: number // +1 or -1
 }
@@ -33,6 +32,6 @@ export function submitFeedback(payload: FeedbackRequest) {
   })
 }
 
-export function getFeedbackSummary(userId: number) {
-  return request<FeedbackSummary>(`/api/feedback/summary?user_id=${userId}`)
+export function getFeedbackSummary() {
+  return request<FeedbackSummary>('/api/feedback/summary')
 }

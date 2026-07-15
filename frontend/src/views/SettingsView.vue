@@ -86,8 +86,7 @@ async function saveNickname() {
 
 onMounted(async () => {
   try {
-    const userId = userStore.currentUser?.id ?? 1
-    const data = await getStylePreferences(userId)
+    const data = await getStylePreferences()
     stylePreferences.value = data.data.styles
   } catch {
     // Styles not critical — silently fail

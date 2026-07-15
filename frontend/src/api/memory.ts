@@ -2,15 +2,14 @@ import { request } from './request'
 import type { MemoryItem, MemoryType } from '../types/memory'
 
 export interface MemoryPayload {
-  user_id?: number
   type: MemoryType
   content: string
   note?: string
   importance: number
 }
 
-export function getMemories(userId = 1, type = 'all', keyword = '') {
-  const params = new URLSearchParams({ user_id: String(userId) })
+export function getMemories(type = 'all', keyword = '') {
+  const params = new URLSearchParams()
   if (type !== 'all') params.set('type', type)
   if (keyword) params.set('keyword', keyword)
   return request<{ items: MemoryItem[] }>(`/api/memory?${params.toString()}`)

@@ -14,6 +14,7 @@ from app.services.chat_service import (
     build_reply,
     create_chat_turn,
 )
+from app.agent.schemas import ResponseStrategy
 
 
 class TestKeywordRisk:
@@ -96,6 +97,13 @@ class TestRuleReply:
         reply = _rule_reply("neutral", [mem])
         assert "喜欢猫" in reply or "之前" in reply
 
+    def test_listen_strategy_has_stable_variants(self):
+        replies = {
+            _rule_reply("stress", [], ResponseStrategy.LISTEN, variant)
+            for variant in range(3)
+        }
+        assert len(replies) == 3
+
 
 class TestBuildReply:
     def test_crisis_returns_fixed_reply(self):
@@ -110,6 +118,23 @@ class TestBuildReply:
         reply = build_reply("I'm stressed", "stress", 1, [])
         mock_llm.chat.assert_called_once()
         assert reply == "I understand how you feel."
+
+    @patch("app.services.chat_service.llm_client")
+    def test_strategy_instruction_is_injected(self, mock_llm):
+        mock_llm.available = True
+        mock_llm.chat.return_value = "我先陪你理一理。"
+
+        build_reply(
+            "最近很累",
+            "stress",
+            1,
+            [],
+            strategy_instruction="【本轮陪伴策略】本轮不要给建议。",
+            strategy=ResponseStrategy.LISTEN,
+        )
+
+        messages = mock_llm.chat.call_args.args[0]
+        assert any("本轮不要给建议" in item["content"] for item in messages)
 
 
 class TestCreateChatTurn:
@@ -144,6 +169,11 @@ class TestCreateChatTurn:
         assert "tts_rate" in result
         assert "used_memories" in result
         assert "messages" in result
+        assert "agent_decision" in result
+        assert result["agent_decision"]["response_strategy"] in {
+            "listen", "clarify", "explore", "support", "revisit", "safety"
+        }
+        assert result["llm_call_count"] <= 5
 
 
 class TestRhythmDelay:
@@ -234,4 +264,3 @@ class TestLLMClientRetry:
             assert isinstance(reply, str)
             assert len(reply) > 0
         # When LLM is not configured, fallback reply is returned directly
-

@@ -1,5 +1,7 @@
 """Unit tests for conversation_state — topic classification and state tracking."""
 
+from unittest.mock import patch
+
 from app.services.conversation_state import (
     TOPIC_LABELS,
     ConversationState,
@@ -45,6 +47,8 @@ class TestConversationState:
         assert state.current_topic == "daily"
         assert len(state.turns) == 0
         assert len(state.unresolved_topics) == 0
+        assert len(state.recent_strategies) == 0
+        assert state.consecutive_question_count == 0
 
     def test_record_turn_increments_count(self):
         clear_state(2)
@@ -67,6 +71,22 @@ class TestConversationState:
         state = get_state(4)
         state.record_turn("压力好大", "我能理解...", "stress", 1)
         assert state.current_topic == "venting"
+
+    @patch("app.services.conversation_state.classify_topic")
+    def test_record_turn_reuses_agent_topic(self, mock_classify):
+        clear_state(8)
+        state = get_state(8)
+
+        state.record_turn(
+            "我想听听你的建议",
+            "我们可以一起看看。",
+            "stress",
+            1,
+            topic="help_seeking",
+        )
+
+        assert state.current_topic == "help_seeking"
+        mock_classify.assert_not_called()
 
     def test_session_expiry(self):
         from datetime import datetime, timedelta
@@ -92,3 +112,37 @@ class TestConversationState:
             state.record_turn(f"msg{i}", f"reply{i}", "neutral", 0)
         # Max 10 turns stored (each record_turn adds 2 entries: user + assistant)
         assert len(state.turns) <= 10
+
+    def test_tracks_recent_strategy_and_question_streak(self):
+        clear_state(9)
+        state = get_state(9)
+
+        state.record_turn(
+            "我有点累",
+            "最累的是哪一部分？",
+            "stress",
+            1,
+            topic="venting",
+            strategy="explore",
+        )
+        state.record_turn(
+            "主要是工作",
+            "这种情况持续多久了？",
+            "stress",
+            1,
+            topic="venting",
+            strategy="clarify",
+        )
+
+        assert list(state.recent_strategies) == ["explore", "clarify"]
+        assert state.consecutive_question_count == 2
+
+        state.record_turn(
+            "一周左右",
+            "这一周你确实承受了不少。",
+            "stress",
+            1,
+            topic="venting",
+            strategy="listen",
+        )
+        assert state.consecutive_question_count == 0

@@ -2,7 +2,6 @@ from pydantic import BaseModel, Field
 
 
 class MemoryCreate(BaseModel):
-    user_id: int = 1
     type: str = Field(min_length=1, max_length=32)
     content: str = Field(min_length=1, max_length=512)
     note: str | None = Field(default=None, max_length=1024)

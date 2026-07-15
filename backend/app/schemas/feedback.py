@@ -4,7 +4,6 @@ from pydantic import BaseModel, Field
 
 
 class FeedbackCreate(BaseModel):
-    user_id: int
     conversation_id: int
     rating: int = Field(..., ge=-1, le=1, description="+1 thumbs up, -1 thumbs down")
 

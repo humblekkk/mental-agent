@@ -31,7 +31,7 @@ export const useMemoryStore = defineStore('memory', {
       this.loading = true
       this.error = null
       try {
-        const response = await getMemories(1)
+        const response = await getMemories()
         this.memories = response.data.items
         this.editingMemory = this.memories[0] ?? null
       } catch (e: any) {

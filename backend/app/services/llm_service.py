@@ -7,6 +7,7 @@ Includes retry logic for transient errors (timeouts, connection errors).
 import json
 import logging
 import time
+from contextvars import ContextVar
 from typing import Any
 
 from openai import (
@@ -20,6 +21,29 @@ from openai import (
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
+
+_llm_call_count_ctx: ContextVar[int] = ContextVar("llm_call_count", default=0)
+_llm_call_limit_ctx: ContextVar[int | None] = ContextVar("llm_call_limit", default=None)
+
+
+def start_llm_call_tracking(limit: int) -> None:
+    """Reset the request-local logical LLM operation counter."""
+    _llm_call_count_ctx.set(0)
+    _llm_call_limit_ctx.set(max(0, limit))
+
+
+def get_llm_call_count() -> int:
+    return _llm_call_count_ctx.get()
+
+
+def _consume_llm_call() -> bool:
+    count = _llm_call_count_ctx.get()
+    limit = _llm_call_limit_ctx.get()
+    if limit is not None and count >= limit:
+        logger.warning("LLM logical call budget exhausted: %d/%d", count, limit)
+        return False
+    _llm_call_count_ctx.set(count + 1)
+    return True
 
 # ── Fallback replies when LLM is unavailable ──────────────────
 
@@ -88,6 +112,8 @@ class LLMClient:
         if not self.available:
             logger.warning("LLM not configured — using fallback reply")
             return self._fallback_reply()
+        if not _consume_llm_call():
+            return self._fallback_reply()
 
         for attempt in range(self.MAX_RETRIES + 1):
             try:
@@ -124,6 +150,8 @@ class LLMClient:
         """
         if not self.available:
             logger.warning("LLM not configured — returning fallback analysis")
+            return dict(FALLBACK_EMOTION_RESULT)
+        if not _consume_llm_call():
             return dict(FALLBACK_EMOTION_RESULT)
 
         for attempt in range(self.MAX_RETRIES + 1):

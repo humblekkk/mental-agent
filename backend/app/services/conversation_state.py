@@ -43,18 +43,28 @@ class ConversationState:
     user_id: int
     turns: deque[TurnRecord] = field(default_factory=lambda: deque(maxlen=10))
     unresolved_topics: deque[str] = field(default_factory=lambda: deque(maxlen=5))
+    recent_strategies: deque[str] = field(default_factory=lambda: deque(maxlen=5))
     current_topic: str = "daily"
     turn_count: int = 0
+    consecutive_question_count: int = 0
     last_active: datetime = field(default_factory=datetime.now)
 
-    def record_turn(self, user_msg: str, assistant_reply: str, emotion: str, risk_level: int) -> None:
+    def record_turn(
+        self,
+        user_msg: str,
+        assistant_reply: str,
+        emotion: str,
+        risk_level: int,
+        topic: str | None = None,
+        strategy: str | None = None,
+    ) -> None:
         """Record a completed turn."""
-        topic = classify_topic(user_msg)
+        resolved_topic = topic if topic in TOPIC_LABELS else classify_topic(user_msg)
         self.turns.append(
             TurnRecord(
                 role="user",
                 content_preview=user_msg[:80],
-                topic=topic,
+                topic=resolved_topic,
                 emotion=emotion,
                 risk_level=risk_level,
             )
@@ -63,7 +73,7 @@ class ConversationState:
             TurnRecord(
                 role="assistant",
                 content_preview=assistant_reply[:80],
-                topic=topic,
+                topic=resolved_topic,
                 emotion=emotion,
                 risk_level=risk_level,
             )
@@ -71,13 +81,21 @@ class ConversationState:
 
         # Detect topic switch
         prev_topic = self.current_topic
-        if topic != prev_topic and prev_topic in ("venting", "help_seeking"):
+        if resolved_topic != prev_topic and prev_topic in ("venting", "help_seeking"):
             # User switched away from a deep topic — it may be unresolved
             summary = f"{TOPIC_LABELS.get(prev_topic, prev_topic)}话题"
             if summary not in self.unresolved_topics:
                 self.unresolved_topics.append(summary)
 
-        self.current_topic = topic
+        self.current_topic = resolved_topic
+        if strategy:
+            self.recent_strategies.append(strategy)
+
+        if "？" in assistant_reply or "?" in assistant_reply:
+            self.consecutive_question_count += 1
+        else:
+            self.consecutive_question_count = 0
+
         self.turn_count += 1
         self.last_active = datetime.now()
 
@@ -111,6 +129,11 @@ class ConversationState:
 
         # Turn rhythm
         parts.append(f"当前是本次对话的第 {self.turn_count} 轮")
+
+        if self.recent_strategies:
+            parts.append(f"最近回复策略：{' -> '.join(self.recent_strategies)}")
+        if self.consecutive_question_count:
+            parts.append(f"已连续 {self.consecutive_question_count} 轮包含问句")
 
         if not parts:
             return ""

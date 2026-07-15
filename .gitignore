@@ -10,6 +10,19 @@ venv/
 # ── Node ──
 node_modules/
 dist/
+*.tsbuildinfo
+
+# ── Tests & Coverage ──
+test-results/
+playwright-report/
+blob-report/
+.coverage
+coverage/
+htmlcov/
+
+# ── Local Databases ──
+test_data.db*
+*.db-journal
 
 # ── Environment & Secrets ──
 .env
@@ -29,3 +42,4 @@ Thumbs.db
 *.mp3
 *.log
 .claude/
+tmp/

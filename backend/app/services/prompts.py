@@ -54,6 +54,43 @@ EMOTION_ANALYSIS_PROMPT = """分析以下用户消息的情绪状态和风险等
 用户消息：
 {message}"""
 
+# ── Agent Planning ─────────────────────────────────────────────
+
+AGENT_PLANNING_PROMPT = """你是情绪陪伴 Agent 的策略规划器。请分析用户当前表达，输出本轮的结构化决策，不要生成给用户看的回复。
+
+边界：
+- 只做日常情绪陪伴策略，不进行诊断、治疗或医学判断
+- 用户没有明确求助时，优先倾听，不急于给建议
+- 高风险表达必须标记为 safety
+
+可选意图：chitchat、venting、help_seeking、daily
+可选对话阶段：opening、listening、exploring、supporting、closing、safety
+可选回复策略：listen、clarify、explore、support、revisit、safety
+可选记忆使用方式：none、subtle、explicit
+
+输出 JSON：
+{{
+  "emotion": "neutral|stress|crisis",
+  "emotion_intensity": 0.0,
+  "risk_level": 0,
+  "risk_reason": null,
+  "intent": "daily",
+  "conversation_stage": "opening",
+  "response_strategy": "listen",
+  "memory_usage_mode": "none",
+  "confidence": 0.0
+}}
+
+会话信息：
+- 当前轮次：{turn_count}
+- 当前话题：{current_topic}
+- 未完成话题：{unresolved_topics}
+- 最近策略：{recent_strategies}
+- 连续含问句回复数：{consecutive_question_count}
+
+用户消息：
+{message}"""
+
 # ── Memory Extraction ─────────────────────────────────────────
 
 MEMORY_EXTRACTION_PROMPT = """从以下对话中提取值得记住的用户信息。只提取对长期陪伴有价值的个人信息，不要提取闲聊内容。

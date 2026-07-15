@@ -14,6 +14,6 @@ export interface StylePreferencesResponse {
   phrase_count: number
 }
 
-export function getStylePreferences(userId: number = 1) {
-  return request<StylePreferencesResponse>(`/api/style/preferences?user_id=${userId}`)
+export function getStylePreferences() {
+  return request<StylePreferencesResponse>('/api/style/preferences')
 }
