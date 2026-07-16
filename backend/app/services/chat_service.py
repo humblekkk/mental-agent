@@ -14,6 +14,7 @@ from app.core.logging_config import get_logger
 from app.core.sanitize import check_content_safety, sanitize_user_input
 from app.models.conversation import Conversation
 from app.models.memory import Memory
+from app.services.agent_preference_service import get_or_create_agent_preference
 from app.services.conversation_state import get_state
 from app.services.llm_service import (
     get_llm_call_count,
@@ -34,12 +35,7 @@ from app.services.memory_service import (
     serialize_memory,
 )
 from app.services.prompts import SYSTEM_PROMPT
-from app.services.style_service import (
-    build_style_context,
-    extract_styles_from_reply,
-    get_user_styles,
-    upsert_style,
-)
+from app.services.style_service import build_style_context, get_user_styles
 
 logger = get_logger(__name__)
 
@@ -242,18 +238,26 @@ def create_chat_turn(
     # ── Step 1: Structured Agent planning ────────────────────────
     t0 = time.perf_counter()
     state = get_state(user_id)
+    preference = get_or_create_agent_preference(db, user_id=user_id)
+    agent_context = AgentContext(
+        user_id=user_id,
+        message=message,
+        hour_of_day=now.hour,
+        voice_input=voice_input,
+        turn_count=state.turn_count,
+        current_topic=state.current_topic,
+        unresolved_topics=list(state.unresolved_topics),
+        recent_strategies=list(state.recent_strategies),
+        consecutive_question_count=state.consecutive_question_count,
+        preferred_length=preference.preferred_length,
+        advice_tendency=preference.advice_tendency,
+        question_frequency=preference.question_frequency,
+        memory_reference=preference.memory_reference,
+        variation_level=preference.variation_level,
+        strategy_weights=preference.strategy_weights or {},
+    )
     decision = plan_turn(
-        AgentContext(
-            user_id=user_id,
-            message=message,
-            hour_of_day=now.hour,
-            voice_input=voice_input,
-            turn_count=state.turn_count,
-            current_topic=state.current_topic,
-            unresolved_topics=list(state.unresolved_topics),
-            recent_strategies=list(state.recent_strategies),
-            consecutive_question_count=state.consecutive_question_count,
-        ),
+        agent_context,
         llm=llm_client,
     )
     emotion = decision.emotion
@@ -316,7 +320,7 @@ def create_chat_turn(
     t0 = time.perf_counter()
     memories = (
         []
-        if risk_level >= 3
+        if risk_level >= 3 or preference.memory_reference == "none"
         else retrieve_relevant_memories(db, user_id=user_id, message=message, limit=3)
     )
     decision.selected_memory_ids = [memory.id for memory in memories]
@@ -347,6 +351,7 @@ def create_chat_turn(
     ][-2:]
     strategy_instruction = build_strategy_instruction(
         decision,
+        context=agent_context,
         consecutive_question_count=state.consecutive_question_count,
         recent_assistant_replies=recent_assistant_replies,
     )
@@ -388,6 +393,7 @@ def create_chat_turn(
         emotion_score=emotion_score,
         risk_level=risk_level,
         risk_reason=risk_reason,
+        agent_strategy=decision.response_strategy.value,
         voice_input=False,
         hour_of_day=now.hour,
     )
@@ -428,12 +434,6 @@ def create_chat_turn(
         merged = auto_merge_for_user(db, user_id=user_id, max_clusters=1)
         n_merged = len(merged)
     t_merge = round((time.perf_counter() - t0_merge) * 1000)
-
-    # ── Step 9: Extract style patterns ───────────────────────────
-    if risk_level < 3:
-        styles = extract_styles_from_reply(reply)
-        for s in styles:
-            upsert_style(db, user_id=user_id, phrase=s["phrase"], category=s["category"])
 
     t_total = round((time.perf_counter() - t_start) * 1000)
     llm_call_count = get_llm_call_count()

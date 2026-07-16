@@ -48,6 +48,12 @@ class AgentContext(BaseModel):
     unresolved_topics: list[str] = Field(default_factory=list)
     recent_strategies: list[str] = Field(default_factory=list)
     consecutive_question_count: int = Field(default=0, ge=0)
+    preferred_length: str = "balanced"
+    advice_tendency: str = "balanced"
+    question_frequency: str = "balanced"
+    memory_reference: str = "subtle"
+    variation_level: str = "balanced"
+    strategy_weights: dict[str, float] = Field(default_factory=dict)
 
 
 class AgentDecision(BaseModel):

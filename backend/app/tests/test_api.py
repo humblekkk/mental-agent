@@ -270,3 +270,20 @@ class TestFeedbackAPI:
         )
         assert resp.status_code in (401, 403)
 
+    def test_get_and_reset_agent_preferences(self, client: TestClient, auth_headers: dict):
+        resp = client.get("/api/feedback/preferences", headers=auth_headers)
+        assert resp.status_code == 200
+        assert resp.json()["data"]["question_frequency"] == "balanced"
+
+        reset_resp = client.delete("/api/feedback/preferences", headers=auth_headers)
+        assert reset_resp.status_code == 200
+        assert reset_resp.json()["data"]["strategy_weights"] == {}
+
+    def test_feedback_reason_requires_thumbs_down(self, client: TestClient, auth_headers: dict):
+        resp = client.post(
+            "/api/feedback",
+            json={"conversation_id": 1, "rating": 1, "reason": "too_long"},
+            headers=auth_headers,
+        )
+        assert resp.status_code == 422
+

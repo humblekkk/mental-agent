@@ -57,6 +57,7 @@ def _sqlite_safe_default(col):
 # ── Module-level table creation ─────────────────────────────────
 
 # Import models to register them with Base
+from app.models.agent_preference import AgentPreference  # noqa: E402,F401
 from app.models.conversation import Conversation  # noqa: E402,F401
 from app.models.emotion_pattern import EmotionPattern  # noqa: E402,F401
 from app.models.feedback import Feedback  # noqa: E402,F401
@@ -106,6 +107,7 @@ def _cleanup_test_db():
 def clean_tables():
     """Truncate all tables before each test to ensure isolation."""
     # Import models
+    from app.models.agent_preference import AgentPreference  # noqa: F401
     from app.models.conversation import Conversation  # noqa: F401
     from app.models.emotion_pattern import EmotionPattern  # noqa: F401
     from app.models.feedback import Feedback  # noqa: F401

@@ -21,6 +21,7 @@ class Conversation(Base):
     emotion_score: Mapped[float] = mapped_column(Float, server_default=text("0"))
     risk_level: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"))
     risk_reason: Mapped[str | None] = mapped_column(String(255))
+    agent_strategy: Mapped[str | None] = mapped_column(String(32))
     voice_input: Mapped[bool] = mapped_column(Boolean, server_default=text("0"))
     hour_of_day: Mapped[int | None] = mapped_column(SmallInteger)
     created_at: Mapped[object] = mapped_column(DateTime, server_default=text("CURRENT_TIMESTAMP"))

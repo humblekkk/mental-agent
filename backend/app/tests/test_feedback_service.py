@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.models.conversation import Conversation
 from app.models.feedback import Feedback
+from app.services.agent_preference_service import get_or_create_agent_preference, reset_agent_preference
 from app.services.feedback_service import (
     get_feedback_summary,
     save_feedback,
@@ -96,6 +97,47 @@ class TestSaveFeedback:
 
         fb = save_feedback(db, user_id=1, conversation_id=conv.id, rating=-1)
         assert fb.rating == -1
+
+    def test_rejects_other_users_conversation(self, db: Session):
+        conv = Conversation(user_id=2, role="assistant", content="private reply", risk_level=0)
+        db.add(conv)
+        db.commit()
+        with pytest.raises(ValueError, match="not found"):
+            save_feedback(db, user_id=1, conversation_id=conv.id, rating=1)
+
+    def test_zero_rating_removes_feedback(self, db: Session):
+        conv = Conversation(user_id=1, role="assistant", content="reply", risk_level=0)
+        db.add(conv)
+        db.commit()
+        save_feedback(db, user_id=1, conversation_id=conv.id, rating=1)
+        assert save_feedback(db, user_id=1, conversation_id=conv.id, rating=0) is None
+        assert db.query(Feedback).count() == 0
+
+    def test_negative_reason_updates_agent_preference(self, db: Session):
+        conv = Conversation(
+            user_id=1, role="assistant", content="reply", risk_level=0, agent_strategy="support"
+        )
+        db.add(conv)
+        db.commit()
+        save_feedback(
+            db, user_id=1, conversation_id=conv.id, rating=-1, reason="too_preachy"
+        )
+        preference = get_or_create_agent_preference(db, user_id=1)
+        assert preference.advice_tendency == "ask_first"
+        assert preference.strategy_weights == {"support": -0.2}
+        assert preference.negative_feedback_count == 1
+
+    def test_reset_ignores_previous_learning(self, db: Session):
+        conv = Conversation(
+            user_id=1, role="assistant", content="reply", risk_level=0, agent_strategy="explore"
+        )
+        db.add(conv)
+        db.commit()
+        save_feedback(db, user_id=1, conversation_id=conv.id, rating=-1, reason="too_many_questions")
+        preference = reset_agent_preference(db, user_id=1)
+        assert preference.question_frequency == "balanced"
+        assert preference.strategy_weights == {}
+        assert preference.negative_feedback_count == 0
 
 
 class TestFeedbackSummary:

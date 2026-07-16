@@ -1,6 +1,6 @@
 """Feedback model — thumbs up/down ratings on assistant replies."""
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, SmallInteger, text
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, SmallInteger, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -21,4 +21,5 @@ class Feedback(Base):
         nullable=False,
     )
     rating: Mapped[int] = mapped_column(SmallInteger, nullable=False)  # +1 or -1
+    reason: Mapped[str | None] = mapped_column(String(32))
     created_at: Mapped[object] = mapped_column(DateTime, server_default=text("CURRENT_TIMESTAMP"))

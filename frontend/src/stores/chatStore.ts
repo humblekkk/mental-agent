@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { sendMessage, getChatHistory } from '../api/chat'
-import { submitFeedback } from '../api/feedback'
+import { submitFeedback, type FeedbackReason } from '../api/feedback'
 import { useUserStore } from './userStore'
 import type { ChatMessage } from '../types/chat'
 import type { MemoryItem } from '../types/memory'
@@ -31,10 +31,10 @@ export const useChatStore = defineStore('chat', {
       }
     },
 
-    async submitFeedback(conversationId: number, rating: number) {
+    async submitFeedback(conversationId: number, rating: number, reason?: FeedbackReason) {
       this.error = null
       try {
-        await submitFeedback({ conversation_id: conversationId, rating })
+        await submitFeedback({ conversation_id: conversationId, rating, reason })
         if (rating === 0) {
           delete this.ratedMessages[conversationId]
         } else {

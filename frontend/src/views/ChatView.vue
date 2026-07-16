@@ -21,7 +21,7 @@
               :key="message.id"
               :message="message"
               :rated="chat.ratedMessages[message.id] ?? 0"
-              @rate="(msgId: number, rating: number) => chat.submitFeedback(msgId, rating)"
+              @rate="(msgId, rating, reason) => chat.submitFeedback(msgId, rating, reason)"
             />
             <LoadingState v-if="chat.loading" />
           </div>

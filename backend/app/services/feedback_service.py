@@ -1,11 +1,14 @@
 """Feedback service — thumbs up/down on assistant replies."""
 
+from datetime import datetime
+
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
 from app.core.logging_config import get_logger
 from app.models.conversation import Conversation
 from app.models.feedback import Feedback
+from app.services.agent_preference_service import rebuild_agent_preference
 
 logger = get_logger(__name__)
 
@@ -16,7 +19,8 @@ def save_feedback(
     user_id: int,
     conversation_id: int,
     rating: int,
-) -> Feedback:
+    reason: str | None = None,
+) -> Feedback | None:
     """Upsert feedback: one rating per user per conversation.
 
     If the user already rated this conversation, overwrite the rating.
@@ -26,6 +30,7 @@ def save_feedback(
     conv = db.scalar(
         select(Conversation).where(
             Conversation.id == conversation_id,
+            Conversation.user_id == user_id,
             Conversation.role == "assistant",
         )
     )
@@ -39,8 +44,18 @@ def save_feedback(
             Feedback.conversation_id == conversation_id,
         )
     )
+    if rating == 0:
+        if existing is not None:
+            db.delete(existing)
+            rebuild_agent_preference(db, user_id=user_id)
+            db.commit()
+        return None
+
     if existing is not None:
         existing.rating = rating
+        existing.reason = reason if rating == -1 else None
+        existing.created_at = datetime.now().replace(microsecond=0)
+        rebuild_agent_preference(db, user_id=user_id)
         db.commit()
         db.refresh(existing)
         logger.info("feedback_updated", user_id=user_id, conversation_id=conversation_id, rating=rating)
@@ -50,8 +65,11 @@ def save_feedback(
         user_id=user_id,
         conversation_id=conversation_id,
         rating=rating,
+        reason=reason if rating == -1 else None,
     )
     db.add(feedback)
+    db.flush()
+    rebuild_agent_preference(db, user_id=user_id)
     db.commit()
     db.refresh(feedback)
     logger.info("feedback_created", user_id=user_id, conversation_id=conversation_id, rating=rating)

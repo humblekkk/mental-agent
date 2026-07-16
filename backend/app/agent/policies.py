@@ -95,6 +95,17 @@ def apply_strategy_policy(
     if recent == [strategy.value, strategy.value] and strategy != ResponseStrategy.LISTEN:
         strategy = ResponseStrategy.LISTEN
 
+    if (
+        context.question_frequency == "low"
+        and context.consecutive_question_count >= 1
+        and strategy in {ResponseStrategy.CLARIFY, ResponseStrategy.EXPLORE}
+    ):
+        strategy = ResponseStrategy.LISTEN
+
+    # Strong negative feedback on a strategy makes listening the conservative fallback.
+    if context.strategy_weights.get(strategy.value, 0.0) <= -0.4:
+        strategy = ResponseStrategy.LISTEN
+
     decision.response_strategy = strategy
     if (
         strategy == ResponseStrategy.LISTEN
@@ -111,6 +122,7 @@ def apply_strategy_policy(
 def build_strategy_instruction(
     decision: AgentDecision,
     *,
+    context: AgentContext | None = None,
     consecutive_question_count: int = 0,
     recent_assistant_replies: list[str] | None = None,
 ) -> str:
@@ -126,6 +138,18 @@ def build_strategy_instruction(
 
     if consecutive_question_count >= 2:
         parts.append("前两轮已经连续提问，本轮不要使用问句，只做承接或简短总结。")
+
+    if context is not None:
+        if context.preferred_length == "short":
+            parts.append("用户更偏好简短回复，本轮控制在 1-2 句话，只保留最重要的内容。")
+        elif context.preferred_length == "long":
+            parts.append("用户接受较完整的回复，但仍需分层清晰，避免重复表达。")
+        if context.advice_tendency == "ask_first" and decision.response_strategy == ResponseStrategy.SUPPORT:
+            parts.append("用户不喜欢直接说教；给建议前先询问是否愿意一起想办法。")
+        if context.question_frequency == "low":
+            parts.append("用户偏好少提问；没有必要时使用陈述式承接，不要用问句推动对话。")
+        if context.variation_level == "high":
+            parts.append("用户对模板化表达敏感，避免固定共情句式并紧扣本轮具体细节。")
 
     recent = [reply.strip()[:100] for reply in (recent_assistant_replies or []) if reply.strip()]
     if recent:

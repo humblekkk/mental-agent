@@ -19,7 +19,7 @@
             :class="{ active: rated === -1 }"
             :aria-label="rated === -1 ? '已点踩' : '点踩'"
             :title="rated === -1 ? '已点踩' : '回复不够好'"
-            @click.stop="emit('rate', message.id, rated === -1 ? 0 : -1)"
+            @click.stop="handleDislike"
           >👎</button>
         </template>
         <button
@@ -33,6 +33,15 @@
           <span>{{ voice.isPlaying && voice.playingMessageId === message.id ? '⏸' : '🔊' }}</span>
         </button>
       </div>
+      <div v-if="showReasons" class="reason-menu" role="menu" aria-label="选择回复问题">
+        <button
+          v-for="option in reasonOptions"
+          :key="option.value"
+          type="button"
+          role="menuitem"
+          @click="selectReason(option.value)"
+        >{{ option.label }}</button>
+      </div>
     </div>
     <div v-if="message.role === 'user'" class="avatar user-avatar">你</div>
   </div>
@@ -42,6 +51,8 @@
 import type { ChatMessage } from '../../types/chat'
 import { useVoiceStore } from '../../stores/voiceStore'
 import { useChatStore } from '../../stores/chatStore'
+import { ref } from 'vue'
+import type { FeedbackReason } from '../../api/feedback'
 
 const props = defineProps<{
   message: ChatMessage
@@ -49,11 +60,35 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  rate: [messageId: number, rating: number]
+  rate: [messageId: number, rating: number, reason?: FeedbackReason]
 }>()
+
+const showReasons = ref(false)
+const reasonOptions: Array<{ value: FeedbackReason; label: string }> = [
+  { value: 'missed_point', label: '没抓住重点' },
+  { value: 'too_preachy', label: '太像说教' },
+  { value: 'too_many_questions', label: '追问太多' },
+  { value: 'too_template', label: '表达太模板化' },
+  { value: 'too_long', label: '回复太长' },
+  { value: 'memory_not_wanted', label: '不想引用记忆' },
+]
 
 const voice = useVoiceStore()
 const chat = useChatStore()
+
+function handleDislike() {
+  if (props.rated === -1) {
+    showReasons.value = false
+    emit('rate', props.message.id, 0)
+  } else {
+    showReasons.value = !showReasons.value
+  }
+}
+
+function selectReason(reason: FeedbackReason) {
+  showReasons.value = false
+  emit('rate', props.message.id, -1, reason)
+}
 
 function handlePlay(message: ChatMessage) {
   if (voice.isPlaying && voice.playingMessageId === message.id) {
@@ -116,6 +151,28 @@ function handlePlay(message: ChatMessage) {
   display: flex;
   align-items: flex-end;
   gap: 6px;
+}
+
+.reason-menu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.reason-menu button {
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.reason-menu button:hover {
+  border-color: var(--primary);
+  color: var(--primary);
 }
 
 .bubble {

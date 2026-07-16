@@ -47,6 +47,26 @@
           </ul>
         </BaseCard>
         <BaseCard>
+          <div class="preference-heading">
+            <h2>Agent 学习偏好</h2>
+            <button
+              class="reset-preferences-btn"
+              :disabled="resettingPreferences"
+              @click="resetPreferences"
+            >重置</button>
+          </div>
+          <p v-if="!agentPreferences" class="preference-empty">尚未形成明确偏好。</p>
+          <dl v-else class="preference-list">
+            <div><dt>回复长度</dt><dd>{{ preferenceLabel(agentPreferences.preferred_length) }}</dd></div>
+            <div><dt>建议方式</dt><dd>{{ preferenceLabel(agentPreferences.advice_tendency) }}</dd></div>
+            <div><dt>提问频率</dt><dd>{{ preferenceLabel(agentPreferences.question_frequency) }}</dd></div>
+            <div><dt>记忆引用</dt><dd>{{ preferenceLabel(agentPreferences.memory_reference) }}</dd></div>
+          </dl>
+          <p v-if="agentPreferences" class="feedback-count">
+            已参考 {{ agentPreferences.positive_feedback_count + agentPreferences.negative_feedback_count }} 条反馈
+          </p>
+        </BaseCard>
+        <BaseCard>
           <h2>边界说明</h2>
           <p>小陪用于日常情绪支持，不替代专业医疗服务。如有需要，可以联系专业支持资源。</p>
         </BaseCard>
@@ -62,11 +82,18 @@ import BaseCard from '../components/common/BaseCard.vue'
 import { useUserStore } from '../stores/userStore'
 import { useVoiceStore } from '../stores/voiceStore'
 import { getStylePreferences, type StylePreference } from '../api/style'
+import {
+  getAgentPreferences,
+  resetAgentPreferences,
+  type AgentPreferences,
+} from '../api/feedback'
 
 const userStore = useUserStore()
 const voiceStore = useVoiceStore()
 const memoryEnabled = ref(true)
 const stylePreferences = ref<StylePreference[]>([])
+const agentPreferences = ref<AgentPreferences | null>(null)
+const resettingPreferences = ref(false)
 const nicknameDraft = ref(userStore.currentUser?.nickname ?? '')
 const savingNickname = ref(false)
 
@@ -84,13 +111,39 @@ async function saveNickname() {
   }
 }
 
-onMounted(async () => {
+const preferenceLabels: Record<string, string> = {
+  balanced: '均衡',
+  short: '简短',
+  long: '详细',
+  ask_first: '先询问再建议',
+  low: '较少',
+  subtle: '自然带入',
+  none: '不引用',
+  high: '避免模板化',
+}
+
+function preferenceLabel(value: string) {
+  return preferenceLabels[value] ?? value
+}
+
+async function resetPreferences() {
+  if (resettingPreferences.value) return
+  resettingPreferences.value = true
   try {
-    const data = await getStylePreferences()
-    stylePreferences.value = data.data.styles
-  } catch {
-    // Styles not critical — silently fail
+    const data = await resetAgentPreferences()
+    agentPreferences.value = data.data
+  } finally {
+    resettingPreferences.value = false
   }
+}
+
+onMounted(async () => {
+  const [styles, preferences] = await Promise.allSettled([
+    getStylePreferences(),
+    getAgentPreferences(),
+  ])
+  if (styles.status === 'fulfilled') stylePreferences.value = styles.value.data.styles
+  if (preferences.status === 'fulfilled') agentPreferences.value = preferences.value.data
 })
 </script>
 
@@ -221,6 +274,57 @@ input {
 .logout-btn:hover {
   background: #c45a5a;
   color: #fff;
+}
+
+.preference-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.preference-heading h2 {
+  margin-bottom: 0;
+}
+
+.reset-preferences-btn {
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.reset-preferences-btn:disabled {
+  opacity: 0.45;
+}
+
+.preference-list {
+  margin: 14px 0 0;
+}
+
+.preference-list div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 5px 0;
+  font-size: 14px;
+}
+
+.preference-list dt {
+  color: var(--muted);
+}
+
+.preference-list dd {
+  margin: 0;
+  color: var(--text);
+}
+
+.preference-empty,
+.feedback-count {
+  margin-bottom: 0;
+  color: var(--muted);
+  font-size: 13px;
 }
 
 .style-list {
