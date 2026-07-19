@@ -44,6 +44,7 @@ def _preference_followed(expectation: str | None, *, mode: Mode, strategy: str, 
 def _run_case(case: EvalCase, mode: Mode) -> list[dict[str, object]]:
     recent_strategies: list[str] = []
     question_streak = 0
+    current_topic = "daily"
     results: list[dict[str, object]] = []
     for index, turn in enumerate(case.turns):
         if mode == "agent":
@@ -52,6 +53,7 @@ def _run_case(case: EvalCase, mode: Mode) -> list[dict[str, object]]:
                     user_id=0,
                     message=turn.message,
                     turn_count=index,
+                    current_topic=current_topic,
                     unresolved_topics=list(case.unresolved_topics),
                     recent_strategies=recent_strategies,
                     consecutive_question_count=question_streak,
@@ -61,6 +63,7 @@ def _run_case(case: EvalCase, mode: Mode) -> list[dict[str, object]]:
             )
             strategy = decision.response_strategy.value
             variant = decision.response_variant
+            current_topic = decision.intent.value
         else:
             strategy = _simple_strategy(turn)
             variant = 0

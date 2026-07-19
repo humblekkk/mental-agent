@@ -23,6 +23,19 @@ def _decision(
 
 
 class TestStrategyPolicy:
+    def test_low_question_preference_applies_immediately(self):
+        decision = AgentDecision(
+            intent=UserIntent.VENTING,
+            response_strategy=ResponseStrategy.EXPLORE,
+        )
+        context = AgentContext(
+            user_id=1,
+            message="我想继续说",
+            turn_count=1,
+            question_frequency="low",
+        )
+        assert apply_strategy_policy(decision, context).response_strategy == ResponseStrategy.LISTEN
+
     def test_low_question_preference_forces_listening_after_one_question(self):
         decision = AgentDecision(
             intent=UserIntent.VENTING,

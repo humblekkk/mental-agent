@@ -95,6 +95,7 @@ DB_FILE = "test_data.db"
 @atexit.register
 def _cleanup_test_db():
     """Delete the test SQLite file when the test process exits."""
+    engine.dispose()
     try:
         os.remove(DB_FILE)
     except FileNotFoundError:

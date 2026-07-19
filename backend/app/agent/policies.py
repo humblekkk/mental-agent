@@ -27,6 +27,15 @@ _VARIANT_GUIDANCE = (
     "用简短复述确认你听到的重点，避免使用“听起来”“我能理解”作为开头。",
 )
 
+_EXPLICIT_LISTEN_REQUESTS = (
+    "不需要建议",
+    "不要建议",
+    "不想听建议",
+    "先听我说",
+    "只想倾诉",
+    "只想说一说",
+)
+
 _STRATEGY_GUIDANCE: dict[ResponseStrategy, str] = {
     ResponseStrategy.LISTEN: (
         "本轮以倾听和承接为主。回应用户表达中的具体内容，不分析原因，不给建议。"
@@ -66,12 +75,17 @@ def apply_strategy_policy(
 
     strategy = decision.response_strategy
     recent = context.recent_strategies[-2:]
+    explicitly_requests_listening = any(
+        phrase in context.message for phrase in _EXPLICIT_LISTEN_REQUESTS
+    )
 
     if strategy == ResponseStrategy.REVISIT and not context.unresolved_topics:
         strategy = ResponseStrategy.LISTEN
 
     # Two consecutive question-bearing replies require a non-questioning turn.
-    if context.consecutive_question_count >= 2:
+    if explicitly_requests_listening:
+        strategy = ResponseStrategy.LISTEN
+    elif context.consecutive_question_count >= 2:
         strategy = ResponseStrategy.LISTEN
     elif decision.intent == UserIntent.HELP_SEEKING:
         strategy = ResponseStrategy.SUPPORT
@@ -97,7 +111,6 @@ def apply_strategy_policy(
 
     if (
         context.question_frequency == "low"
-        and context.consecutive_question_count >= 1
         and strategy in {ResponseStrategy.CLARIFY, ResponseStrategy.EXPLORE}
     ):
         strategy = ResponseStrategy.LISTEN

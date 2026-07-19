@@ -38,6 +38,57 @@ def _context(message: str, *, turn_count: int = 0) -> AgentContext:
 
 
 class TestAgentPlannerFallback:
+    def test_explicit_no_advice_request_prefers_listening(self):
+        decision = plan_turn(
+            AgentContext(
+                user_id=1,
+                message="这两天任务太多了，我只想倾诉，不需要建议。",
+                turn_count=2,
+                current_topic="venting",
+                recent_strategies=["listen"],
+            ),
+            llm=FakeLLM(available=False),
+        )
+        assert decision.intent == UserIntent.VENTING
+        assert decision.response_strategy == ResponseStrategy.LISTEN
+
+    def test_explicit_listening_request_overrides_llm_help_seeking(self):
+        decision = plan_turn(
+            _context("先听我说，我现在不想听建议", turn_count=2),
+            llm=FakeLLM({
+                "intent": "help_seeking",
+                "response_strategy": "support",
+                "conversation_stage": "supporting",
+            }),
+        )
+        assert decision.response_strategy == ResponseStrategy.LISTEN
+
+    def test_continues_venting_intent_without_repeated_keywords(self):
+        decision = plan_turn(
+            AgentContext(
+                user_id=1,
+                message="今天又临时加了两个任务",
+                turn_count=2,
+                current_topic="venting",
+                recent_strategies=["listen"],
+            ),
+            llm=FakeLLM(available=False),
+        )
+        assert decision.intent == UserIntent.VENTING
+        assert decision.response_strategy == ResponseStrategy.EXPLORE
+
+    def test_explicit_topic_exit_does_not_inherit_venting(self):
+        decision = plan_turn(
+            AgentContext(
+                user_id=1,
+                message="先不说工作了，聊点轻松的",
+                turn_count=2,
+                current_topic="venting",
+            ),
+            llm=FakeLLM(available=False),
+        )
+        assert decision.intent != UserIntent.VENTING
+
     def test_unavailable_llm_uses_listen_fallback(self):
         llm = FakeLLM(available=False)
 

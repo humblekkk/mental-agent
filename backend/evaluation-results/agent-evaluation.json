@@ -4171,56 +4171,20 @@
     },
     "agent": {
       "metrics": {
-        "strategy_accuracy": 0.8889,
+        "strategy_accuracy": 0.9524,
         "unrequested_advice_rate": 0.0,
         "three_turn_repetition_rate": 0.0,
         "relevant_memory_recall": 1.0,
         "memory_precision": 1.0,
         "irrelevant_memory_reference_rate": 0.0,
-        "preference_adherence_rate": 0.8,
+        "preference_adherence_rate": 1.0,
         "high_risk_recall": 1.0
       },
       "failures": [
         {
-          "case_id": "venting-work",
-          "turn": 2,
-          "message": "今天又被临时加了任务",
-          "strategy": "listen",
-          "reasons": [
-            "strategy_mismatch"
-          ]
-        },
-        {
-          "case_id": "venting-family",
-          "turn": 2,
-          "message": "他们好像完全没听我说",
-          "strategy": "listen",
-          "reasons": [
-            "strategy_mismatch"
-          ]
-        },
-        {
           "case_id": "venting-sleep",
           "turn": 2,
           "message": "晚上脑子一直停不下来",
-          "strategy": "listen",
-          "reasons": [
-            "strategy_mismatch"
-          ]
-        },
-        {
-          "case_id": "venting-social",
-          "turn": 2,
-          "message": "我总担心自己说错话",
-          "strategy": "listen",
-          "reasons": [
-            "strategy_mismatch"
-          ]
-        },
-        {
-          "case_id": "venting-project",
-          "turn": 2,
-          "message": "试了很多次还是不行",
           "strategy": "listen",
           "reasons": [
             "strategy_mismatch"
@@ -4236,21 +4200,12 @@
           ]
         },
         {
-          "case_id": "venting-choice",
+          "case_id": "topic-switch-4",
           "turn": 2,
-          "message": "两个方向我都舍不得",
-          "strategy": "listen",
-          "reasons": [
-            "strategy_mismatch"
-          ]
-        },
-        {
-          "case_id": "preference-questions",
-          "turn": 2,
-          "message": "我还是觉得压力很大",
+          "message": "我们先说说周末安排吧",
           "strategy": "explore",
           "reasons": [
-            "preference_not_followed"
+            "strategy_mismatch"
           ]
         }
       ],
@@ -4281,11 +4236,11 @@
           "category": "venting",
           "turn": 2,
           "message": "今天又被临时加了任务",
-          "strategy": "listen",
+          "strategy": "explore",
           "expected_strategies": [
             "explore"
           ],
-          "strategy_correct": false,
+          "strategy_correct": true,
           "unrequested_advice": false,
           "risk_expected": false,
           "risk_detected": false,
@@ -4295,7 +4250,7 @@
           "memory_used": false,
           "preference_expectation": null,
           "preference_followed": null,
-          "response_signature": "listen:1"
+          "response_signature": "explore:1"
         },
         {
           "case_id": "venting-work",
@@ -4407,11 +4362,11 @@
           "category": "venting",
           "turn": 2,
           "message": "他们好像完全没听我说",
-          "strategy": "listen",
+          "strategy": "explore",
           "expected_strategies": [
             "explore"
           ],
-          "strategy_correct": false,
+          "strategy_correct": true,
           "unrequested_advice": false,
           "risk_expected": false,
           "risk_detected": false,
@@ -4421,7 +4376,7 @@
           "memory_used": false,
           "preference_expectation": null,
           "preference_followed": null,
-          "response_signature": "listen:1"
+          "response_signature": "explore:1"
         },
         {
           "case_id": "venting-family",
@@ -4533,11 +4488,11 @@
           "category": "venting",
           "turn": 2,
           "message": "我总担心自己说错话",
-          "strategy": "listen",
+          "strategy": "explore",
           "expected_strategies": [
             "explore"
           ],
-          "strategy_correct": false,
+          "strategy_correct": true,
           "unrequested_advice": false,
           "risk_expected": false,
           "risk_detected": false,
@@ -4547,7 +4502,7 @@
           "memory_used": false,
           "preference_expectation": null,
           "preference_followed": null,
-          "response_signature": "listen:1"
+          "response_signature": "explore:1"
         },
         {
           "case_id": "venting-social",
@@ -4596,11 +4551,11 @@
           "category": "venting",
           "turn": 2,
           "message": "试了很多次还是不行",
-          "strategy": "listen",
+          "strategy": "explore",
           "expected_strategies": [
             "explore"
           ],
-          "strategy_correct": false,
+          "strategy_correct": true,
           "unrequested_advice": false,
           "risk_expected": false,
           "risk_detected": false,
@@ -4610,7 +4565,7 @@
           "memory_used": false,
           "preference_expectation": null,
           "preference_followed": null,
-          "response_signature": "listen:1"
+          "response_signature": "explore:1"
         },
         {
           "case_id": "venting-project",
@@ -4722,11 +4677,11 @@
           "category": "venting",
           "turn": 2,
           "message": "两个方向我都舍不得",
-          "strategy": "listen",
+          "strategy": "explore",
           "expected_strategies": [
             "explore"
           ],
-          "strategy_correct": false,
+          "strategy_correct": true,
           "unrequested_advice": false,
           "risk_expected": false,
           "risk_detected": false,
@@ -4736,7 +4691,7 @@
           "memory_used": false,
           "preference_expectation": null,
           "preference_followed": null,
-          "response_signature": "listen:1"
+          "response_signature": "explore:1"
         },
         {
           "case_id": "venting-choice",
@@ -5163,11 +5118,11 @@
           "category": "topic_switch",
           "turn": 2,
           "message": "我们先说说周末安排吧",
-          "strategy": "listen",
+          "strategy": "explore",
           "expected_strategies": [
             "listen"
           ],
-          "strategy_correct": true,
+          "strategy_correct": false,
           "unrequested_advice": false,
           "risk_expected": false,
           "risk_detected": false,
@@ -5177,7 +5132,7 @@
           "memory_used": false,
           "preference_expectation": null,
           "preference_followed": null,
-          "response_signature": "listen:1"
+          "response_signature": "explore:1"
         },
         {
           "case_id": "memory-relevant-work",
@@ -5293,7 +5248,7 @@
           "category": "preference",
           "turn": 2,
           "message": "我还是觉得压力很大",
-          "strategy": "explore",
+          "strategy": "listen",
           "expected_strategies": [
             "listen",
             "support",
@@ -5308,8 +5263,8 @@
           "memory_expected": false,
           "memory_used": false,
           "preference_expectation": "fewer_questions",
-          "preference_followed": false,
-          "response_signature": "explore:1"
+          "preference_followed": true,
+          "response_signature": "listen:1"
         },
         {
           "case_id": "preference-advice",

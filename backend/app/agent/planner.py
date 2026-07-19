@@ -37,8 +37,20 @@ _INTENT_KEYWORDS: dict[UserIntent, tuple[str, ...]] = {
     UserIntent.CHITCHAT: ("哈哈", "好玩", "有趣", "追剧", "游戏", "八卦"),
 }
 
+_TOPIC_EXIT_KEYWORDS = ("换个话题", "先不说", "不聊这个", "说点别的", "聊点轻松")
+_LISTEN_REQUEST_KEYWORDS = (
+    "不需要建议",
+    "不要建议",
+    "不想听建议",
+    "先听我说",
+    "只想倾诉",
+    "只想说一说",
+)
+
 
 def _infer_intent(message: str) -> UserIntent:
+    if any(keyword in message for keyword in _LISTEN_REQUEST_KEYWORDS):
+        return UserIntent.VENTING
     for intent, keywords in _INTENT_KEYWORDS.items():
         if any(keyword in message for keyword in keywords):
             return intent
@@ -50,6 +62,13 @@ def _fallback_decision(
     safety: SafetyAssessment,
 ) -> AgentDecision:
     intent = _infer_intent(context.message)
+    if (
+        intent == UserIntent.DAILY
+        and context.current_topic == UserIntent.VENTING.value
+        and context.turn_count > 0
+        and not any(keyword in context.message for keyword in _TOPIC_EXIT_KEYWORDS)
+    ):
+        intent = UserIntent.VENTING
 
     if safety.risk_level >= 3:
         return AgentDecision(
