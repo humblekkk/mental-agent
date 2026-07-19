@@ -13,6 +13,10 @@ export interface RequestError {
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:8000'
 const DEFAULT_TIMEOUT_MS = 15_000
 
+export interface RequestOptions extends RequestInit {
+  timeoutMs?: number
+}
+
 function getToken(): string | null {
   return localStorage.getItem('token')
 }
@@ -34,13 +38,14 @@ async function throwStructuredError(response: Response, fallbackMsg: string): Pr
   throw error
 }
 
-export async function request<T>(path: string, init?: RequestInit): Promise<ApiResponse<T>> {
+export async function request<T>(path: string, init?: RequestOptions): Promise<ApiResponse<T>> {
   const url = path.startsWith('http') ? path : `${API_BASE_URL}${path}`
   const token = getToken()
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, ...fetchInit } = init ?? {}
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    ...(init?.headers as Record<string, string> | undefined ?? {}),
+    ...(fetchInit.headers as Record<string, string> | undefined ?? {}),
   }
   if (token) {
     headers['Authorization'] = `Bearer ${token}`
@@ -48,12 +53,12 @@ export async function request<T>(path: string, init?: RequestInit): Promise<ApiR
 
   // Abort on timeout
   const controller = new AbortController()
-  const timeoutId = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS)
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
 
   let response: Response
   try {
     response = await fetch(url, {
-      ...init,
+      ...fetchInit,
       headers,
       signal: controller.signal,
     })

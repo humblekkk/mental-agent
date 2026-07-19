@@ -6,6 +6,7 @@
         <RiskBadge :level="chat.riskLevel" />
       </div>
       <CrisisCard v-if="chat.riskLevel >= 3" />
+      <AgentDecisionPanel :decision="chat.currentDecision" />
       <div class="chat-grid">
         <section class="conversation">
           <div ref="messageListRef" class="message-list">
@@ -45,6 +46,7 @@ import EmotionBadge from '../components/chat/EmotionBadge.vue'
 import MemoryReferencePanel from '../components/chat/MemoryReferencePanel.vue'
 import RiskBadge from '../components/chat/RiskBadge.vue'
 import CrisisCard from '../components/chat/CrisisCard.vue'
+import AgentDecisionPanel from '../components/chat/AgentDecisionPanel.vue'
 import EmptyState from '../components/common/EmptyState.vue'
 import InlineError from '../components/common/InlineError.vue'
 import LoadingState from '../components/common/LoadingState.vue'
@@ -72,8 +74,8 @@ watch(() => chat.messages.length, scrollMessagesToBottom)
   height: 100%;
   max-width: 1200px;
   padding-right: 0;
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   min-height: 0;
 }
 
@@ -89,6 +91,7 @@ watch(() => chat.messages.length, scrollMessagesToBottom)
 }
 
 .chat-grid {
+  flex: 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 280px;
   gap: 28px;
@@ -158,5 +161,11 @@ watch(() => chat.messages.length, scrollMessagesToBottom)
   .right-rail {
     display: none;
   }
+}
+
+@media (max-width: 720px) {
+  .status-card { margin: 8px 0 10px; }
+  .chat-grid { padding-bottom: 4px; }
+  .message-list { padding-right: 2px; padding-bottom: 12px; }
 }
 </style>

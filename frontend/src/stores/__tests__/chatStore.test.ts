@@ -52,14 +52,15 @@ describe('chatStore', () => {
     expect(store.error).toBe('Network error')
   })
 
-  it('sendMockMessage adds user message and fallback on error', async () => {
+  it('sendMockMessage keeps the user message without fabricating a reply on error', async () => {
     vi.mocked(sendMessage).mockRejectedValueOnce(new Error('fail'))
     const store = createStore()
     await store.sendMockMessage('hello')
     expect(store.messages[0].role).toBe('user')
     expect(store.messages[0].content).toBe('hello')
-    // fallback assistant message
-    expect(store.messages[1].role).toBe('assistant')
+    expect(store.messages).toHaveLength(1)
+    expect(store.error).toBe('fail')
+    expect(store.currentDecision).toBeNull()
     expect(store.loading).toBe(false)
   })
 

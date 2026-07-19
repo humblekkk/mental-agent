@@ -8,7 +8,7 @@
     />
     <div v-if="asrError" class="asr-error">{{ asrError }}</div>
     <div class="input-footer">
-      <span class="voice-delay">▌▌▌ 语音播放延迟 {{ delay }}ms</span>
+      <span class="voice-delay"><Timer /> {{ rhythmLabel }}</span>
       <div class="input-actions">
         <VoiceButton
           v-if="voice.asrEnabled"
@@ -17,7 +17,7 @@
           @toggle="toggleVoice"
         />
         <button class="send-button" aria-label="发送">
-          <span>➤</span>
+          <Promotion />
         </button>
       </div>
     </div>
@@ -25,12 +25,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, nextTick } from 'vue'
+import { computed, ref, watch, nextTick } from 'vue'
+import { Promotion, Timer } from '@element-plus/icons-vue'
 import VoiceButton from './VoiceButton.vue'
 import { useVoiceStore } from '../../stores/voiceStore'
 import { useSpeechRecognition } from '../../composables/useSpeechRecognition'
 
-defineProps<{ delay: number }>()
+const props = defineProps<{ delay: number }>()
 const emit = defineEmits<{ send: [content: string, voiceInput: boolean] }>()
 
 const voice = useVoiceStore()
@@ -38,6 +39,7 @@ const { isListening: listening, transcript, error: asrError, isSupported: asrSup
 
 const draft = ref('')
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
+const rhythmLabel = computed(() => props.delay <= 0.7 ? '及时回应' : props.delay >= 1.7 ? '舒缓节奏' : '自然节奏')
 
 // ── Voice toggle ──
 
@@ -130,8 +132,13 @@ textarea::placeholder {
 }
 
 .voice-delay {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   white-space: nowrap;
 }
+
+.voice-delay :deep(svg) { width: 14px; height: 14px; }
 
 .input-actions {
   display: flex;
@@ -158,8 +165,12 @@ textarea::placeholder {
   box-shadow: 0 16px 32px rgba(139, 124, 246, 0.28);
 }
 
-.send-button span {
-  font-size: 20px;
-  line-height: 1;
+.send-button :deep(svg) { width: 20px; height: 20px; }
+
+@media (max-width: 720px) {
+  .chat-input { border-radius: 12px; padding: 9px 12px 8px; }
+  textarea { font-size: 15px; }
+  .send-button { width: 40px; height: 40px; }
+  .input-actions { gap: 8px; }
 }
 </style>

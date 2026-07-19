@@ -1,13 +1,14 @@
 <template>
   <div class="topbar">
     <span class="greeting">{{ greeting }}</span>
-    <button class="plant-button" aria-label="陪伴状态">🪴</button>
+    <span class="companion-status"><Connection /> 陪伴在线</span>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useUserStore } from '../../stores/userStore'
+import { Connection } from '@element-plus/icons-vue'
 
 const userStore = useUserStore()
 
@@ -40,21 +41,11 @@ const greeting = computed(() => {
   color: var(--muted);
 }
 
-.plant-button {
-  width: 46px;
-  height: 46px;
-  border: 1px solid var(--border);
-  border-radius: 50%;
-  font-size: 22px;
-  cursor: pointer;
-  display: grid;
-  place-items: center;
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
-  transition: box-shadow 0.15s;
-}
+.companion-status { display: inline-flex; align-items: center; gap: 6px; color: #2f7d69; font-size: 12px; font-weight: 650; }
+.companion-status :deep(svg) { width: 16px; height: 16px; }
 
-.plant-button:hover {
-  box-shadow: var(--shadow);
+@media (max-width: 720px) {
+  .topbar { margin-bottom: 8px; }
+  .greeting { font-size: 13px; }
 }
 </style>

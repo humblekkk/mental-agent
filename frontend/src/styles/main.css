@@ -179,3 +179,10 @@ textarea:focus {
     padding: 26px 20px;
   }
 }
+
+@media (max-width: 720px) {
+  .app-shell { grid-template-columns: minmax(0, 1fr); }
+  .page-main { padding: 14px 12px 78px; }
+  .page-title { font-size: 26px; }
+  .soft-card { border-radius: 8px; }
+}

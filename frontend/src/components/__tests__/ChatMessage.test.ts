@@ -50,4 +50,17 @@ describe('ChatMessage', () => {
     const wrapper = mount(ChatMessage, { props: { message: msg } })
     expect(wrapper.find('.play-button').exists()).toBe(false)
   })
+
+  it('asks for a reason before emitting thumbs-down feedback', async () => {
+    const msg: ChatMessageType = { id: 5, role: 'assistant', content: '我在听', time: 'now' }
+    const wrapper = mount(ChatMessage, { props: { message: msg } })
+    const dislike = wrapper.find('button[aria-label="点踩"]')
+
+    await dislike.trigger('click')
+    expect(wrapper.find('.reason-menu').exists()).toBe(true)
+    expect(wrapper.emitted('rate')).toBeUndefined()
+
+    await wrapper.find('[role="menuitem"]').trigger('click')
+    expect(wrapper.emitted('rate')?.[0]).toEqual([5, -1, 'missed_point'])
+  })
 })

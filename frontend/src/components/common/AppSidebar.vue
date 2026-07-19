@@ -175,8 +175,13 @@ const navItems = [
 }
 
 @media (max-width: 1024px) {
+  .sidebar {
+    width: 92px;
+    padding: 24px 10px 18px;
+  }
+
   .brand-copy,
-  .nav-item span,
+  .nav-item > span:last-child,
   .side-note {
     display: none;
   }
@@ -186,5 +191,28 @@ const navItems = [
     justify-content: center;
     padding: 0;
   }
+}
+
+@media (max-width: 720px) {
+  .sidebar {
+    position: fixed;
+    z-index: 20;
+    inset: auto 0 0;
+    width: 100%;
+    height: 66px;
+    padding: 6px 10px;
+    border-right: 0;
+    border-top: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.96);
+    box-shadow: 0 -6px 20px rgba(43, 55, 78, 0.08);
+  }
+
+  .brand { display: none; }
+  .nav-list { width: 100%; margin: 0; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  .nav-item { min-height: 52px; flex-direction: column; gap: 2px; border-radius: 8px; font-size: 11px; }
+  .nav-item > span:last-child { display: inline; }
+  .nav-symbol { width: 22px; height: 22px; flex-basis: 22px; }
+  .nav-symbol :deep(svg) { width: 20px; height: 20px; }
+  .nav-item.router-link-active { box-shadow: inset 0 -2px 0 var(--primary); }
 }
 </style>

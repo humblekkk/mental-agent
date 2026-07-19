@@ -27,33 +27,28 @@
         </BaseCard>
         <BaseCard>
           <h2>语音开关</h2>
-          <label><input type="checkbox" v-model="voiceStore.asrEnabled" /> 启用语音输入</label>
-          <label><input type="checkbox" v-model="voiceStore.ttsEnabled" /> 启用语音播放</label>
+          <label class="switch-row">
+            <span>浏览器语音转写</span>
+            <input type="checkbox" v-model="voiceStore.asrEnabled" />
+          </label>
+          <label class="switch-row">
+            <span>回复语音播放</span>
+            <input type="checkbox" v-model="voiceStore.ttsEnabled" />
+          </label>
         </BaseCard>
         <BaseCard>
-          <h2>记忆使用</h2>
-          <label><input type="checkbox" v-model="memoryEnabled" /> 在对话中参考长期记忆</label>
-          <p>你可以随时在记忆管理中查看、编辑或删除。</p>
+          <h2>记忆与隐私</h2>
+          <p>长期记忆始终由你管理。</p>
+          <RouterLink class="memory-link" to="/memory">查看记忆</RouterLink>
         </BaseCard>
-        <BaseCard>
-          <h2>回复风格偏好</h2>
-          <p v-if="stylePreferences.length === 0" style="color: var(--muted)">使用一段时间后，小陪会学习你偏好的交流风格。</p>
-          <ul v-else class="style-list">
-            <li v-for="s in stylePreferences" :key="s.id" class="style-item">
-              <span class="style-badge">{{ s.category }}</span>
-              <span class="style-phrase">{{ s.phrase }}</span>
-              <span class="style-count">×{{ s.count }}</span>
-            </li>
-          </ul>
-        </BaseCard>
-        <BaseCard>
+        <BaseCard class="agent-preference-card">
           <div class="preference-heading">
             <h2>Agent 学习偏好</h2>
             <button
               class="reset-preferences-btn"
               :disabled="resettingPreferences"
               @click="resetPreferences"
-            >重置</button>
+            >{{ resetConfirm ? '确认重置' : '重置' }}</button>
           </div>
           <p v-if="!agentPreferences" class="preference-empty">尚未形成明确偏好。</p>
           <dl v-else class="preference-list">
@@ -81,7 +76,6 @@ import AppLayout from '../layouts/AppLayout.vue'
 import BaseCard from '../components/common/BaseCard.vue'
 import { useUserStore } from '../stores/userStore'
 import { useVoiceStore } from '../stores/voiceStore'
-import { getStylePreferences, type StylePreference } from '../api/style'
 import {
   getAgentPreferences,
   resetAgentPreferences,
@@ -90,10 +84,9 @@ import {
 
 const userStore = useUserStore()
 const voiceStore = useVoiceStore()
-const memoryEnabled = ref(true)
-const stylePreferences = ref<StylePreference[]>([])
 const agentPreferences = ref<AgentPreferences | null>(null)
 const resettingPreferences = ref(false)
+const resetConfirm = ref(false)
 const nicknameDraft = ref(userStore.currentUser?.nickname ?? '')
 const savingNickname = ref(false)
 
@@ -128,22 +121,28 @@ function preferenceLabel(value: string) {
 
 async function resetPreferences() {
   if (resettingPreferences.value) return
+  if (!resetConfirm.value) {
+    resetConfirm.value = true
+    window.setTimeout(() => { resetConfirm.value = false }, 4000)
+    return
+  }
   resettingPreferences.value = true
   try {
     const data = await resetAgentPreferences()
     agentPreferences.value = data.data
   } finally {
     resettingPreferences.value = false
+    resetConfirm.value = false
   }
 }
 
 onMounted(async () => {
-  const [styles, preferences] = await Promise.allSettled([
-    getStylePreferences(),
-    getAgentPreferences(),
-  ])
-  if (styles.status === 'fulfilled') stylePreferences.value = styles.value.data.styles
-  if (preferences.status === 'fulfilled') agentPreferences.value = preferences.value.data
+  try {
+    const preferences = await getAgentPreferences()
+    agentPreferences.value = preferences.data
+  } catch {
+    agentPreferences.value = null
+  }
 })
 </script>
 
@@ -202,6 +201,33 @@ label {
 
 input {
   accent-color: var(--primary);
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 12px 0;
+}
+
+.switch-row input {
+  width: 38px;
+  height: 20px;
+  cursor: pointer;
+}
+
+.memory-link {
+  display: inline-flex;
+  margin-top: 8px;
+  color: var(--primary);
+  font-size: 14px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.agent-preference-card {
+  grid-column: span 2;
 }
 
 .profile-row {
@@ -327,49 +353,14 @@ input {
   font-size: 13px;
 }
 
-.style-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-}
-
-.style-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 0;
-  border-bottom: 1px solid rgba(139, 124, 246, 0.08);
-}
-
-.style-item:last-child {
-  border-bottom: none;
-}
-
-.style-badge {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 6px;
-  font-size: 12px;
-  background: rgba(139, 124, 246, 0.12);
-  color: var(--primary);
-  flex-shrink: 0;
-}
-
-.style-phrase {
-  flex: 1;
-  font-size: 14px;
-  color: var(--text);
-}
-
-.style-count {
-  font-size: 13px;
-  color: var(--muted);
-  flex-shrink: 0;
-}
-
 @media (max-width: 760px) {
   .settings-grid {
     grid-template-columns: 1fr;
+    margin-top: 12px;
+    gap: 12px;
   }
+
+  .agent-preference-card { grid-column: auto; }
+  .settings-grid :deep(.base-card) { min-height: 0; }
 }
 </style>

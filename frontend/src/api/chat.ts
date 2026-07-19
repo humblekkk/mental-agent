@@ -7,6 +7,22 @@ export interface ChatRequest {
   voice_input: boolean
 }
 
+export interface AgentDecisionSummary {
+  emotion: string
+  emotion_intensity: number
+  risk_level: number
+  intent: string
+  conversation_stage: string
+  response_strategy: string
+  response_variant: number
+  selected_memory_ids: number[]
+  memory_usage_mode: string
+  voice_delay_ms: number
+  tts_rate: string
+  safety_action: string | null
+  confidence: number
+}
+
 export interface ChatResponse {
   reply: string
   risk_level: number
@@ -16,12 +32,14 @@ export interface ChatResponse {
   tts_rate?: string
   used_memories: Pick<MemoryItem, 'id' | 'type' | 'content' | 'note'>[]
   messages: ChatMessage[]
+  agent_decision: AgentDecisionSummary
 }
 
 export function sendMessage(payload: ChatRequest) {
   return request<ChatResponse>('/api/chat', {
     method: 'POST',
-    body: JSON.stringify(payload)
+    body: JSON.stringify(payload),
+    timeoutMs: 45_000
   })
 }
 

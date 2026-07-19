@@ -5,32 +5,32 @@
       <span class="time">{{ message.time }}</span>
       <div class="bubble-row">
         <div class="bubble">{{ message.content }}</div>
-        <!-- Feedback buttons: only for assistant messages -->
-        <template v-if="message.role === 'assistant'">
+      </div>
+      <div v-if="message.role === 'assistant'" class="message-actions">
           <button
             class="feedback-btn"
             :class="{ active: rated === 1 }"
             :aria-label="rated === 1 ? '已点赞' : '点赞'"
             :title="rated === 1 ? '已点赞' : '回复有帮助'"
             @click.stop="emit('rate', message.id, rated === 1 ? 0 : 1)"
-          >👍</button>
+          ><CircleCheck /></button>
           <button
             class="feedback-btn"
             :class="{ active: rated === -1 }"
             :aria-label="rated === -1 ? '已点踩' : '点踩'"
             :title="rated === -1 ? '已点踩' : '回复不够好'"
             @click.stop="handleDislike"
-          >👎</button>
-        </template>
+          ><CircleClose /></button>
         <button
-          v-if="message.role === 'assistant' && voice.ttsEnabled"
+          v-if="voice.ttsEnabled"
           class="play-button"
           :class="{ playing: voice.isPlaying && voice.playingMessageId === message.id }"
           :aria-label="voice.isPlaying && voice.playingMessageId === message.id ? '播放中...' : '播放语音'"
           :title="voice.isPlaying && voice.playingMessageId === message.id ? '播放中...' : '点击播放语音'"
           @click.stop="handlePlay(message)"
         >
-          <span>{{ voice.isPlaying && voice.playingMessageId === message.id ? '⏸' : '🔊' }}</span>
+          <VideoPause v-if="voice.isPlaying && voice.playingMessageId === message.id" />
+          <VideoPlay v-else />
         </button>
       </div>
       <div v-if="showReasons" class="reason-menu" role="menu" aria-label="选择回复问题">
@@ -53,6 +53,7 @@ import { useVoiceStore } from '../../stores/voiceStore'
 import { useChatStore } from '../../stores/chatStore'
 import { ref } from 'vue'
 import type { FeedbackReason } from '../../api/feedback'
+import { CircleCheck, CircleClose, VideoPause, VideoPlay } from '@element-plus/icons-vue'
 
 const props = defineProps<{
   message: ChatMessage
@@ -149,8 +150,14 @@ function handlePlay(message: ChatMessage) {
 
 .bubble-row {
   display: flex;
-  align-items: flex-end;
-  gap: 6px;
+}
+
+.message-actions {
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
 }
 
 .reason-menu {
@@ -216,9 +223,10 @@ function handlePlay(message: ChatMessage) {
   cursor: pointer;
   transition: transform 0.15s, opacity 0.15s;
   opacity: 0.45;
-  font-size: 14px;
   line-height: 1;
 }
+
+.feedback-btn :deep(svg) { width: 16px; height: 16px; }
 
 .feedback-btn:hover {
   transform: scale(1.15);
@@ -231,9 +239,9 @@ function handlePlay(message: ChatMessage) {
 }
 
 .play-button {
-  width: 36px;
-  height: 36px;
-  flex: 0 0 36px;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
   border: 0;
   border-radius: 50%;
   background: linear-gradient(135deg, #c4b5fd, #a78bfa);
@@ -256,8 +264,17 @@ function handlePlay(message: ChatMessage) {
 }
 
 .play-button span {
-  font-size: 14px;
   line-height: 1;
+}
+
+.play-button :deep(svg) { width: 15px; height: 15px; }
+
+@media (max-width: 720px) {
+  .message-row { gap: 7px; }
+  .avatar { width: 30px; height: 30px; flex-basis: 30px; font-size: 13px; }
+  .message-stack { max-width: calc(100% - 38px); }
+  .bubble { padding: 10px 13px; font-size: 14px; }
+  .reason-menu { max-width: 100%; }
 }
 
 @keyframes play-pulse {

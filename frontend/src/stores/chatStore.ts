@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { sendMessage, getChatHistory } from '../api/chat'
+import { sendMessage, getChatHistory, type AgentDecisionSummary } from '../api/chat'
 import { submitFeedback, type FeedbackReason } from '../api/feedback'
 import { useUserStore } from './userStore'
 import type { ChatMessage } from '../types/chat'
@@ -16,7 +16,8 @@ export const useChatStore = defineStore('chat', {
     ttsText: '',
     rhythmDelayMs: 1.2,
     ttsRate: '+0%' as string,
-    ratedMessages: {} as Record<number, number>
+    ratedMessages: {} as Record<number, number>,
+    currentDecision: null as AgentDecisionSummary | null
   }),
   actions: {
     async loadHistory() {
@@ -63,14 +64,10 @@ export const useChatStore = defineStore('chat', {
         this.rhythmDelayMs = response.data.rhythm_delay_ms ?? 1.2
         this.ttsRate = response.data.tts_rate ?? '+0%'
         this.usedMemories = response.data.used_memories
+        this.currentDecision = response.data.agent_decision
       } catch (e: any) {
         this.error = e?.message || '发送失败，请稍后重试'
-        this.messages.push({
-          id: Date.now() + 1,
-          role: 'assistant',
-          content: '我听到了。你愿意从最让你放不下的那一小部分开始说吗？',
-          time: '现在'
-        })
+        this.currentDecision = null
       } finally {
         this.loading = false
       }

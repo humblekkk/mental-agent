@@ -7,5 +7,6 @@
 <style scoped>
 .base-card {
   padding: 20px;
+  border-radius: 8px;
 }
 </style>
