@@ -34,6 +34,8 @@ _EXPLICIT_LISTEN_REQUESTS = (
     "先听我说",
     "只想倾诉",
     "只想说一说",
+    "不想回答",
+    "别问了",
 )
 
 _STRATEGY_GUIDANCE: dict[ResponseStrategy, str] = {

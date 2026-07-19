@@ -6,7 +6,7 @@ Run from `backend/`:
 python -m app.evaluation.run --output evaluation-results
 ```
 
-The command runs 32 deterministic multi-turn scenarios and writes:
+The command runs 38 deterministic multi-turn scenarios and writes:
 
 - `agent-evaluation.json`: complete cases, per-turn results, metrics, and failures.
 - `agent-evaluation.md`: comparison table and failure index for review.

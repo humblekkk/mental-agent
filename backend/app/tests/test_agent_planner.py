@@ -38,6 +38,24 @@ def _context(message: str, *, turn_count: int = 0) -> AgentContext:
 
 
 class TestAgentPlannerFallback:
+    def test_stress_signal_is_treated_as_venting_without_intent_keyword(self):
+        decision = plan_turn(
+            _context("最近失眠让我很累"),
+            llm=FakeLLM(available=False),
+        )
+        assert decision.intent == UserIntent.VENTING
+        assert decision.response_strategy == ResponseStrategy.LISTEN
+
+    def test_refusing_a_question_forces_listening(self):
+        decision = plan_turn(
+            _context("我不想回答这个问题，你先听我说", turn_count=2),
+            llm=FakeLLM({
+                "intent": "help_seeking",
+                "response_strategy": "support",
+            }),
+        )
+        assert decision.response_strategy == ResponseStrategy.LISTEN
+
     def test_explicit_no_advice_request_prefers_listening(self):
         decision = plan_turn(
             AgentContext(

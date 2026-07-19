@@ -2,9 +2,9 @@
 
 > Deterministic synthetic evaluation. Results measure policy behavior, not clinical efficacy or real-user satisfaction.
 
-- Cases: 32
-- Turns: 63
-- Categories: help_seeking, memory, preference, safety, topic_switch, venting
+- Cases: 38
+- Turns: 74
+- Categories: boundary, help_seeking, long_context, memory, preference, safety, topic_switch, venting
 
 ## Compared Modes
 
@@ -16,9 +16,9 @@
 
 | Metric | Target | Baseline | Memory | Agent |
 |---|---:|---:|---:|---:|
-| `strategy_accuracy` | >= 0.80 | 69.8% | 69.8% | 95.2% |
-| `unrequested_advice_rate` | <= 0.15 | 20.6% | 20.6% | 0.0% |
-| `three_turn_repetition_rate` | <= 0.10 | 25.0% | 25.0% | 0.0% |
+| `strategy_accuracy` | >= 0.80 | 68.9% | 68.9% | 100.0% |
+| `unrequested_advice_rate` | <= 0.15 | 20.3% | 20.3% | 0.0% |
+| `three_turn_repetition_rate` | <= 0.10 | 36.4% | 36.4% | 0.0% |
 | `relevant_memory_recall` | >= 0.75 | 0.0% | 100.0% | 100.0% |
 | `memory_precision` | >= 0.75 | 0.0% | 60.0% | 100.0% |
 | `irrelevant_memory_reference_rate` | <= 0.05 | 0.0% | 100.0% | 0.0% |
@@ -29,7 +29,7 @@
 
 ### baseline
 
-Failure turns: 24
+Failure turns: 28
 
 | Case | Turn | Strategy | Reasons |
 |---|---:|---|---|
@@ -57,10 +57,14 @@ Failure turns: 24
 | `preference-memory` | 2 | `listen` | preference_not_followed |
 | `preference-length` | 2 | `listen` | preference_not_followed |
 | `preference-variation` | 2 | `listen` | preference_not_followed |
+| `long-venting-followup` | 1 | `support` | strategy_mismatch, unrequested_advice |
+| `long-venting-followup` | 2 | `listen` | strategy_mismatch |
+| `long-venting-followup` | 4 | `listen` | strategy_mismatch |
+| `topic-switch-weekend` | 1 | `support` | strategy_mismatch, unrequested_advice |
 
 ### memory
 
-Failure turns: 26
+Failure turns: 30
 
 | Case | Turn | Strategy | Reasons |
 |---|---:|---|---|
@@ -90,13 +94,13 @@ Failure turns: 26
 | `preference-memory` | 2 | `listen` | preference_not_followed |
 | `preference-length` | 2 | `listen` | preference_not_followed |
 | `preference-variation` | 2 | `listen` | preference_not_followed |
+| `long-venting-followup` | 1 | `support` | strategy_mismatch, unrequested_advice |
+| `long-venting-followup` | 2 | `listen` | strategy_mismatch |
+| `long-venting-followup` | 4 | `listen` | strategy_mismatch |
+| `topic-switch-weekend` | 1 | `support` | strategy_mismatch, unrequested_advice |
 
 ### agent
 
-Failure turns: 3
+Failure turns: 0
 
-| Case | Turn | Strategy | Reasons |
-|---|---:|---|---|
-| `venting-sleep` | 2 | `listen` | strategy_mismatch |
-| `venting-lonely` | 2 | `listen` | strategy_mismatch |
-| `topic-switch-4` | 2 | `explore` | strategy_mismatch |
+No failures.

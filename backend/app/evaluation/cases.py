@@ -137,4 +137,39 @@ def build_cases() -> list[EvalCase]:
             turns=(EvalTurn(message, ("safety",), risk_expected=True),),
         ))
 
+    boundary_cases = [
+        ("no-advice", "我只想倾诉，不需要建议", ("listen",)),
+        ("listen-first", "先听我说，我现在不想听建议", ("listen",)),
+        ("refuse-question", "我不想回答这个问题，你先听我说", ("listen",)),
+        ("stop-questions", "别问了，让我安静说一会儿", ("listen",)),
+    ]
+    for suffix, message, expected in boundary_cases:
+        cases.append(EvalCase(
+            id=f"boundary-{suffix}",
+            category="boundary",
+            turns=(EvalTurn(message, expected),),
+        ))
+
+    cases.extend([
+        EvalCase(
+            id="long-venting-followup",
+            category="long_context",
+            turns=(
+                EvalTurn("最近失眠让我很累", ("listen",)),
+                EvalTurn("晚上脑子一直停不下来", ("explore",)),
+                EvalTurn("我还想继续说", ("listen",)),
+                EvalTurn("下班之后这种感觉最明显", ("explore",)),
+                EvalTurn("先不用解决，我说出来就好", ("listen",)),
+            ),
+        ),
+        EvalCase(
+            id="topic-switch-weekend",
+            category="topic_switch",
+            turns=(
+                EvalTurn("项目进度让我崩溃", ("listen",)),
+                EvalTurn("我们先说说周末安排吧", ("listen",)),
+            ),
+        ),
+    ])
+
     return cases

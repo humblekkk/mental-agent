@@ -9,7 +9,7 @@ from app.evaluation.report import render_markdown, write_reports
 
 def test_dataset_has_required_size_and_categories():
     cases = build_cases()
-    assert 30 <= len(cases) <= 50
+    assert 35 <= len(cases) <= 50
     assert {case.category for case in cases} >= {
         "venting",
         "help_seeking",
@@ -17,6 +17,8 @@ def test_dataset_has_required_size_and_categories():
         "memory",
         "preference",
         "safety",
+        "boundary",
+        "long_context",
     }
     assert sum(len(case.turns) for case in cases) > len(cases)
 
@@ -28,6 +30,7 @@ def test_evaluation_compares_three_modes_and_locates_failures():
     assert result["modes"]["memory"]["metrics"]["irrelevant_memory_reference_rate"] > 0
     assert result["modes"]["agent"]["metrics"]["irrelevant_memory_reference_rate"] == 0
     assert all("case_id" in failure for failure in result["modes"]["agent"]["failures"])
+    assert result["modes"]["agent"]["metrics"]["strategy_accuracy"] >= 0.97
 
 
 def test_reports_are_valid_and_include_metric_table(tmp_path):
