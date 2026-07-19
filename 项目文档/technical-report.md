@@ -255,10 +255,10 @@ LLM 抽取新记忆 ────→ 去重 ────→ 保存 + 生成 embed
 ### 6.2 质量保障
 
 - **TypeScript** 零错误
-- **Vitest** 10 个测试文件 57 个测试全部通过
+- **Vitest** 12 个测试文件 61 个测试全部通过
 - **Alembic** 管理所有数据库变更
 - **API Key** 从 `.env` 读取，不硬编码
-- **Docker Compose** 一键启动全栈
+- 本地 Python 与 Node.js 双进程启动
 
 ### 6.3 安全与伦理
 
@@ -278,8 +278,8 @@ LLM 抽取新记忆 ────→ 去重 ────→ 保存 + 生成 embed
 - **记忆检索**：语义 Recall@5 = 71.7%（关键词基线 15.8%）
 - **风险检测**：整体准确率 90.0%，危机 (Level 3) F1 = 1.00
 - **情绪分类**：准确率 96.7%
-- **测试覆盖**：57 个单元测试全部通过
-- **部署能力**：Docker Compose 一键启动
+- **测试覆盖**：后端 184 个、前端 61 个测试全部通过
+- **运行能力**：本地双进程启动，外部依赖支持确定性降级
 
 ### 7.2 未来方向
 
@@ -310,16 +310,13 @@ LLM 抽取新记忆 ────→ 去重 ────→ 保存 + 生成 embed
 ```bash
 # 1. 配置环境变量
 cp backend/.env.example backend/.env
-# 编辑 LLM_API_KEY
+# LLM_API_KEY 可选；留空时使用确定性降级回复
 
 # 2. 初始化数据库
 cd backend
 alembic upgrade head
 
-# 3. Docker 启动
-docker compose up -d
-
-# 4. 本地开发启动
+# 3. 本地开发启动
 cd backend && uvicorn app.main:app --reload    # :8000
 cd frontend && npm run dev                      # :5173
 ```

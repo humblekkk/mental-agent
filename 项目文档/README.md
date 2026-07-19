@@ -11,28 +11,27 @@
 
 ## 2. 当前状态
 
-✅ **Phase 1-3 全部完成** — 可演示全栈原型
+当前已形成可重复评测、可解释决策、可降级运行的桌面端全栈原型。
 
 | 能力 | 状态 |
 |------|------|
 | JWT 认证 (bcrypt) | ✅ |
 | LLM 对话 (DeepSeek/Qwen/OpenAI) | ✅ |
 | 双通道风险检测 (关键词 + LLM) | ✅ Level 3 F1=1.00 |
-| 长程记忆 — LLM 抽取 + 语义检索 | ✅ Recall@5=71.7% |
+| 长程记忆 — 抽取、相关性门控、冲突控制 | ✅ |
 | 记忆时间衰减 (Ebbinghaus) | ✅ |
 | 情绪模式分析 + 成长记录 | ✅ |
 | 语音输入 (Web Speech API) + 输出 (Edge-TTS) | ✅ |
 | 动态语音节奏控制 | ✅ |
-| 回复风格学习 (style_logs) | ✅ |
-| 前端 5 页面 21 组件 | ✅ |
-| Vitest 57 tests | ✅ |
-| Docker 部署 | ✅ |
+| Agent 策略规划与偏好学习 | ✅ 结构化决策 + 显式反馈 |
+| Agent 离线评测 | ✅ 38 组 / 74 轮 |
+| 前端策略解释与记忆引用原因 | ✅ |
 | 技术报告 | ✅ `项目文档/technical-report.md` |
 
 ## 3. 快速启动
 
 ### 环境要求
-- Python 3.12+, Node.js 20+, MySQL 8.0
+- Python 3.10+, Node.js 20+, MySQL 8.0
 
 ### 1. 配置环境变量
 ```bash
@@ -57,12 +56,7 @@ cd backend && uvicorn app.main:app --reload
 cd frontend && npm install && npm run dev
 ```
 
-### 4. Docker 一键启动
-```bash
-docker compose up -d
-```
-
-### 5. 测试账号
+### 4. 测试账号
 - 用户名: `demo@example.com` / 密码: `demo`
 
 ## 4. 技术栈
@@ -76,7 +70,6 @@ docker compose up -d
 | Embedding | sentence-transformers (paraphrase-multilingual-MiniLM-L12-v2) |
 | 语音 | Web Speech API (ASR) + Edge-TTS |
 | 测试 | Vitest + @vue/test-utils |
-| 部署 | Docker Compose (Nginx + Uvicorn + MySQL) |
 
 ## 5. 文档结构
 
@@ -106,8 +99,8 @@ docker compose up -d
 
 | 模块 | 核心实现 |
 |------|---------|
-| 长程记忆引擎 | LLM 抽取 → embedding 编码 → 语义检索 → Ebbinghaus 衰减 |
-| 情绪陪伴对话 | LLM chat + 记忆上下文注入 + 风格偏好适配 |
+| 长程记忆引擎 | LLM 抽取 → 混合检索 → 相关性门控 → 冲突控制 → 时间衰减 |
+| 情绪陪伴对话 | 结构化 Agent 决策 → 记忆上下文 → 偏好约束 → 回复执行 |
 | 风险检测 | 双通道：关键词规则 (高召回) + LLM 分类 (高精度) → max |
 | 情绪模式分析 | conversations 聚合 + LLM pattern 分析 |
 | 语音交互 | Web Speech ASR → Edge-TTS + SSML rate 控制 |
@@ -133,11 +126,11 @@ docker compose up -d
 | 风险检测准确率 | 90.0% |
 | Level 3 危机 F1 | 1.00 |
 | 情绪分类准确率 | 96.7% |
-| 前端测试 | 57/57 通过 |
+| Agent 策略准确率 | 100.0%（确定性合成评测） |
+| 用户偏好遵循率 | 100.0%（确定性合成评测） |
 
 ## 9. 下一步方向
 
-- 向量数据库迁移 (Milvus/Qdrant)
-- 多模态情绪识别 (语音语调分析)
-- 个性化微调
-- 多轮对话状态追踪
+- 将记忆抽取和归并迁移到聊天请求后的后台任务
+- 使用真实用户授权数据验证记忆召回与偏好适应
+- 在原始音频上传链路完成后再评估语音情绪模型
