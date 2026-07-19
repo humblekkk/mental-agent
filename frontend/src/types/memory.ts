@@ -7,6 +7,11 @@ export interface MemoryItem {
   content: string
   note: string
   importance: number
+  confidence?: number
+  accessCount?: number
+  lastAccessedAt?: string
+  retrievalScore?: number
+  retrievalReason?: string
   updatedAt: string
   color: 'purple' | 'green' | 'blue' | 'orange'
 }

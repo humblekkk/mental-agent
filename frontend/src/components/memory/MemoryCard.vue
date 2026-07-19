@@ -6,6 +6,10 @@
     </div>
     <h3>{{ memory.content }}</h3>
     <p>更新时间：{{ memory.updatedAt }}</p>
+    <div class="memory-meta">
+      <span>记忆强度 {{ Math.round((memory.confidence ?? 0) * 100) }}%</span>
+      <span>已引用 {{ memory.accessCount ?? 0 }} 次</span>
+    </div>
     <div class="card-actions">
       <button><ViewIcon :size="15" />查看</button>
       <button @click="$emit('edit', memory)"><EditPen :size="15" />编辑</button>
@@ -85,6 +89,14 @@ p {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   min-height: 44px;
+}
+
+.memory-meta {
+  display: flex;
+  gap: 12px;
+  margin: 0 18px 12px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .card-actions button {

@@ -7,6 +7,7 @@ from app.models.memory import Memory
 from app.models.user import User
 from app.schemas.common import success
 from app.schemas.memory import MemoryCreate, MemoryUpdate
+from app.services.cache_service import cache_service
 from app.services.memory_service import (
     _delete_from_qdrant,
     _generate_embedding,
@@ -47,6 +48,7 @@ def create_memory(
     db.commit()
     db.refresh(memory)
     _generate_embedding(memory, db)
+    cache_service.invalidate_user(current_user.id)
     return success(serialize_memory(memory))
 
 
@@ -67,6 +69,9 @@ def update_memory(
         setattr(memory, key, value)
     db.commit()
     db.refresh(memory)
+    if "content" in update_data:
+        _generate_embedding(memory, db)
+    cache_service.invalidate_user(current_user.id)
     return success(serialize_memory(memory))
 
 
@@ -84,4 +89,5 @@ def delete_memory(
     memory.is_deleted = True
     db.commit()
     _delete_from_qdrant(memory_id)
+    cache_service.invalidate_user(current_user.id)
     return success({"id": memory_id})

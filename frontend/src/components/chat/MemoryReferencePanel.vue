@@ -5,7 +5,11 @@
       <span class="mini-icon">✦</span>
       <div>
         <strong>{{ item.content }}</strong>
-        <p>{{ item.note }}</p>
+        <p v-if="item.retrieval_reason" class="reason">{{ item.retrieval_reason }}</p>
+        <p v-if="item.note">{{ item.note }}</p>
+        <span v-if="item.retrieval_score" class="score">
+          相关度 {{ Math.round(item.retrieval_score * 100) }}%
+        </span>
       </div>
     </div>
     <RouterLink to="/memory" class="view-all">查看全部记忆 ›</RouterLink>
@@ -13,9 +17,9 @@
 </template>
 
 <script setup lang="ts">
-import type { MemoryItem } from '../../types/memory'
+import type { MemoryReference } from '../../api/chat'
 
-defineProps<{ memories: Pick<MemoryItem, 'id' | 'type' | 'content' | 'note'>[] }>()
+defineProps<{ memories: MemoryReference[] }>()
 </script>
 
 <style scoped>
@@ -34,8 +38,8 @@ h3 {
   display: flex;
   gap: 10px;
   padding: 14px;
-  border-radius: 14px;
-  background: linear-gradient(135deg, rgba(139, 124, 246, 0.06), rgba(244, 229, 212, 0.12));
+  border-radius: 8px;
+  background: rgba(139, 124, 246, 0.05);
   border: 1px solid rgba(139, 124, 246, 0.08);
   margin-bottom: 10px;
   transition: border-color 0.15s;
@@ -68,6 +72,17 @@ p {
   color: var(--muted);
   line-height: 1.5;
   font-size: 13px;
+}
+
+.reason {
+  color: #4f8c7b;
+}
+
+.score {
+  display: inline-block;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .view-all {

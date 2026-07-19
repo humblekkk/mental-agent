@@ -23,6 +23,14 @@ export interface AgentDecisionSummary {
   confidence: number
 }
 
+export type MemoryReference = Pick<
+  MemoryItem,
+  'id' | 'type' | 'content' | 'note' | 'confidence' | 'accessCount' | 'lastAccessedAt'
+> & {
+  retrieval_score?: number
+  retrieval_reason?: string
+}
+
 export interface ChatResponse {
   reply: string
   risk_level: number
@@ -30,7 +38,7 @@ export interface ChatResponse {
   emotion_score: number
   rhythm_delay_ms?: number
   tts_rate?: string
-  used_memories: Pick<MemoryItem, 'id' | 'type' | 'content' | 'note'>[]
+  used_memories: MemoryReference[]
   messages: ChatMessage[]
   agent_decision: AgentDecisionSummary
 }

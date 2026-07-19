@@ -1,9 +1,8 @@
 import { defineStore } from 'pinia'
-import { sendMessage, getChatHistory, type AgentDecisionSummary } from '../api/chat'
+import { sendMessage, getChatHistory, type AgentDecisionSummary, type MemoryReference } from '../api/chat'
 import { submitFeedback, type FeedbackReason } from '../api/feedback'
 import { useUserStore } from './userStore'
 import type { ChatMessage } from '../types/chat'
-import type { MemoryItem } from '../types/memory'
 
 export const useChatStore = defineStore('chat', {
   state: () => ({
@@ -12,7 +11,7 @@ export const useChatStore = defineStore('chat', {
     riskLevel: 0,
     loading: false,
     error: null as string | null,
-    usedMemories: [] as Pick<MemoryItem, 'id' | 'type' | 'content' | 'note'>[],
+    usedMemories: [] as MemoryReference[],
     ttsText: '',
     rhythmDelayMs: 1.2,
     ttsRate: '+0%' as string,

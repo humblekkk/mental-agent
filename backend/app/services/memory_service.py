@@ -1,9 +1,11 @@
 """Memory service — CRUD, keyword retrieval, and LLM-powered extraction."""
 
+import hashlib
 import json
 import math
 import re
 from datetime import datetime
+from difflib import SequenceMatcher
 
 from sqlalchemy import desc, or_, select
 from sqlalchemy.orm import Session
@@ -27,11 +29,19 @@ MEMORY_META = {
 }
 
 
-def _cache_memories(user_id: int, memories: list[Memory]) -> None:
+SEMANTIC_RELEVANCE_THRESHOLD = 0.55
+
+
+def _memory_query_key(message: str) -> str:
+    normalized = re.sub(r"\s+", "", message.strip().lower())
+    return hashlib.sha1(normalized.encode("utf-8")).hexdigest()[:16]
+
+
+def _cache_memories(user_id: int, message: str, memories: list[Memory]) -> None:
     """Cache serialised memories for rapid retrieval in subsequent turns."""
     try:
         serialized = [serialize_memory(m) for m in memories]
-        cache_service.set_memories(user_id, serialized)
+        cache_service.set_memories(user_id, serialized, _memory_query_key(message))
     except Exception:
         pass  # Cache is best-effort, never block the main flow
 
@@ -49,6 +59,12 @@ _STOP_WORDS: set[str] = {
     "把", "从", "对", "向", "跟", "给", "为", "以", "关于",
 }
 
+_DOMAIN_KEYWORDS = (
+    "工作", "项目", "任务", "领导", "同事", "加班", "考试", "复习", "学习",
+    "家人", "父母", "朋友", "关系", "争吵", "睡眠", "失眠", "焦虑", "压力",
+    "孤独", "选择", "学校", "周末", "咖啡", "运动", "搬家", "离职", "面试",
+)
+
 
 def _tokenize_chinese(text: str) -> list[str]:
     """Simple keyword extraction for Chinese text.
@@ -57,8 +73,10 @@ def _tokenize_chinese(text: str) -> list[str]:
     Returns unique meaningful tokens.
     """
     # Split on non-Chinese/non-alphanumeric characters
-    raw = re.split(r"[，。！？、；：""''（）…—\s,.!?;:\-]+", text)
+    text = re.sub(r"(?<=[\u4e00-\u9fff])[和与及](?=[\u4e00-\u9fff])", " ", text)
+    raw = re.split(r'[，。！？、；：“”‘’（）…—\s,.!?;:\-]+', text)
     tokens: list[str] = []
+    tokens.extend(keyword for keyword in _DOMAIN_KEYWORDS if keyword in text)
     for token in raw:
         token = token.strip()
         if len(token) >= 2 and token not in _STOP_WORDS:
@@ -77,6 +95,10 @@ def _tokenize_chinese(text: str) -> list[str]:
 
 def serialize_memory(memory: Memory) -> dict[str, object]:
     meta = MEMORY_META.get(memory.type, {"label": memory.type, "color": "purple"})
+    access_count = int(getattr(memory, "access_count", 0) or 0)
+    retention = _time_decay(memory)
+    confidence = min(1.0, (0.45 + memory.importance * 0.08 + min(access_count, 5) * 0.03) * retention)
+    last_accessed_at = getattr(memory, "last_accessed_at", None)
     return {
         "id": memory.id,
         "user_id": memory.user_id,
@@ -85,6 +107,13 @@ def serialize_memory(memory: Memory) -> dict[str, object]:
         "content": memory.content,
         "note": memory.note or "",
         "importance": memory.importance,
+        "confidence": round(confidence, 2),
+        "access_count": access_count,
+        "accessCount": access_count,
+        "last_accessed_at": last_accessed_at.isoformat(sep=" ") if last_accessed_at else "",
+        "lastAccessedAt": last_accessed_at.isoformat(sep=" ") if last_accessed_at else "",
+        "retrieval_score": round(float(getattr(memory, "_retrieval_score", 0.0)), 2),
+        "retrieval_reason": str(getattr(memory, "_retrieval_reason", "")),
         "updated_at": memory.updated_at.isoformat(sep=" ") if memory.updated_at else "",
         "updatedAt": memory.updated_at.isoformat(sep=" ") if memory.updated_at else "",
         "color": meta["color"],
@@ -168,6 +197,7 @@ def _mark_memory_accessed(memory: Memory, db: Session) -> None:
     """
     try:
         memory.last_accessed_at = datetime.now()
+        memory.access_count = int(memory.access_count or 0) + 1
         db.commit()
     except Exception:
         pass  # Non-critical — if it fails, decay still works with created_at
@@ -196,12 +226,16 @@ def retrieve_relevant_memories(
     """
 
     # ── Cache check ─────────────────────────────────────────────
-    cached = cache_service.get_memories(user_id)
+    query_key = _memory_query_key(message)
+    cached = cache_service.get_memories(user_id, query_key)
     if cached is not None:
         memories = []
         for item in cached:
             mem = db.get(Memory, item.get("id"))
             if mem and not mem.is_deleted:
+                mem._retrieval_score = float(item.get("retrieval_score", 0.0))
+                mem._retrieval_reason = str(item.get("retrieval_reason", ""))
+                _mark_memory_accessed(mem, db)
                 memories.append(mem)
         if memories:
             return memories
@@ -211,10 +245,7 @@ def retrieve_relevant_memories(
         if query_vec is not None:
             result = _qdrant_retrieval(db, user_id, query_vec, message, limit)
             if result:
-                for mem in result:
-                    _mark_memory_accessed(mem, db)
-                _cache_memories(user_id, result)
-                return result
+                return _finalize_retrieval(db, user_id, message, result, limit)
 
     # ── Fallback: load all memories for local search ─────────────
     all_memories = list_memories(db, user_id=user_id, limit=200)
@@ -226,16 +257,24 @@ def retrieve_relevant_memories(
         query_vec = embedding_service.encode(message)
         if query_vec is not None:
             result = _semantic_retrieval(all_memories, query_vec, message, limit)
-            for mem in result:
-                _mark_memory_accessed(mem, db)
-            _cache_memories(user_id, result)
-            return result
+            return _finalize_retrieval(db, user_id, message, result, limit)
 
     # ── Layer 3: Keyword fallback ───────────────────────────────
     result = _keyword_retrieval(all_memories, message, limit)
-    for mem in result:
-        _mark_memory_accessed(mem, db)
-    _cache_memories(user_id, result)
+    return _finalize_retrieval(db, user_id, message, result, limit)
+
+
+def _finalize_retrieval(
+    db: Session,
+    user_id: int,
+    message: str,
+    memories: list[Memory],
+    limit: int,
+) -> list[Memory]:
+    result = _filter_conflicting_memories(memories)[:limit]
+    for memory in result:
+        _mark_memory_accessed(memory, db)
+    _cache_memories(user_id, message, result)
     return result
 
 
@@ -271,8 +310,12 @@ def _qdrant_retrieval(
         if mem is None:
             continue
         # Qdrant score is cosine similarity (0-1), already converted
-        qdrant_score = c["score"]
+        qdrant_score = float(c["score"])
+        if qdrant_score < SEMANTIC_RELEVANCE_THRESHOLD:
+            continue
         final_score = qdrant_score * (mem.importance / 5.0) * _time_decay(mem)
+        mem._retrieval_score = qdrant_score
+        mem._retrieval_reason = "与本轮表达语义相关"
         scored.append((final_score, mem))
 
     scored.sort(key=lambda x: x[0], reverse=True)
@@ -308,14 +351,22 @@ def _semantic_retrieval(
     for mem in memories:
         if mem.embedding:
             sim = embedding_service.cosine_similarity(query_vec, mem.embedding)
+            if sim < SEMANTIC_RELEVANCE_THRESHOLD:
+                continue
             # Weight: similarity × importance × time_decay
             score = sim * (mem.importance / 5.0) * _time_decay(mem)
+            mem._retrieval_score = sim
+            mem._retrieval_reason = "与本轮表达语义相关"
             scored.append((score, mem))
         elif keywords:
             # Fallback for old memories without embedding
             content_lower = mem.content.lower()
             match_count = sum(1 for kw in keywords if kw.lower() in content_lower)
             if match_count > 0:
+                coverage = match_count / max(1, len(keywords))
+                mem._retrieval_score = min(1.0, 0.5 + coverage * 0.5)
+                matched = [kw for kw in keywords if kw.lower() in content_lower][:3]
+                mem._retrieval_reason = f"与本轮提到的“{'、'.join(matched)}”相关"
                 scored.append((match_count * mem.importance * 0.1, mem))
 
     scored.sort(key=lambda x: x[0], reverse=True)
@@ -335,13 +386,17 @@ def _keyword_retrieval(
     """Retrieve memories using keyword-overlap scoring."""
     keywords = _tokenize_chinese(message)
     if not keywords:
-        return memories[:limit]
+        return []
 
-    scored: list[tuple[int, Memory]] = []
+    scored: list[tuple[float, Memory]] = []
     for mem in memories:
         content_lower = mem.content.lower()
         match_count = sum(1 for kw in keywords if kw.lower() in content_lower)
         if match_count > 0:
+            coverage = match_count / max(1, len(keywords))
+            mem._retrieval_score = min(1.0, 0.5 + coverage * 0.5)
+            matched = [kw for kw in keywords if kw.lower() in content_lower][:3]
+            mem._retrieval_reason = f"与本轮提到的“{'、'.join(matched)}”相关"
             scored.append((match_count * mem.importance * _time_decay(mem), mem))
 
     scored.sort(key=lambda x: x[0], reverse=True)
@@ -349,7 +404,58 @@ def _keyword_retrieval(
     if scored:
         return [m for _, m in scored[:limit]]
 
-    return memories[:limit]
+    return []
+
+
+def _memory_polarity(content: str) -> int:
+    if any(marker in content for marker in ("不再", "不喜欢", "讨厌", "不想", "停止", "已经不")):
+        return -1
+    if any(marker in content for marker in ("喜欢", "偏好", "习惯", "希望")):
+        return 1
+    return 0
+
+
+def _normalized_memory_subject(content: str) -> str:
+    normalized = re.sub(
+        r"用户|之前|现在|已经|不再|不喜欢|喜欢|讨厌|偏好|习惯|希望|停止|不想|[\s，。！？、,.!?]",
+        "",
+        content,
+    )
+    return normalized.lower()
+
+
+def _memories_conflict(left: Memory, right: Memory) -> bool:
+    if left.type != right.type:
+        return False
+    left_polarity = _memory_polarity(left.content)
+    right_polarity = _memory_polarity(right.content)
+    if not left_polarity or not right_polarity or left_polarity == right_polarity:
+        return False
+    similarity = SequenceMatcher(
+        None,
+        _normalized_memory_subject(left.content),
+        _normalized_memory_subject(right.content),
+    ).ratio()
+    return similarity >= 0.6
+
+
+def _filter_conflicting_memories(memories: list[Memory]) -> list[Memory]:
+    """Keep only the newest memory when retrieved candidates contradict each other."""
+    selected: list[Memory] = []
+    for memory in memories:
+        conflict_index = next(
+            (index for index, existing in enumerate(selected) if _memories_conflict(existing, memory)),
+            None,
+        )
+        if conflict_index is None:
+            selected.append(memory)
+            continue
+        existing = selected[conflict_index]
+        existing_updated = existing.updated_at or existing.created_at or datetime.min
+        memory_updated = memory.updated_at or memory.created_at or datetime.min
+        if memory_updated > existing_updated:
+            selected[conflict_index] = memory
+    return selected
 
 
 # ── Embedding Generation ────────────────────────────────────────

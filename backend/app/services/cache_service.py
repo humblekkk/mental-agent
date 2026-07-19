@@ -91,13 +91,28 @@ class CacheService:
             logger.warning("Cache delete failed for key '%s': %s", key, exc)
             return False
 
+    def delete_pattern(self, pattern: str) -> bool:
+        client = self._get_client()
+        if client is None:
+            return False
+        try:
+            keys = list(client.scan_iter(match=pattern, count=100))
+            if keys:
+                client.delete(*keys)
+            return True
+        except Exception as exc:
+            logger.warning("Cache delete pattern failed for '%s': %s", pattern, exc)
+            return False
+
     # ── Domain-specific helpers ───────────────────────────────────
 
-    def get_memories(self, user_id: int) -> list | None:
-        return self.get(f"memories:{user_id}")
+    def get_memories(self, user_id: int, query_key: str = "") -> list | None:
+        suffix = f":{query_key}" if query_key else ""
+        return self.get(f"memories:{user_id}{suffix}")
 
-    def set_memories(self, user_id: int, memories: list) -> bool:
-        return self.set(f"memories:{user_id}", memories, DEFAULT_TTL_MEMORIES)
+    def set_memories(self, user_id: int, memories: list, query_key: str = "") -> bool:
+        suffix = f":{query_key}" if query_key else ""
+        return self.set(f"memories:{user_id}{suffix}", memories, DEFAULT_TTL_MEMORIES)
 
     def get_styles(self, user_id: int) -> list | None:
         return self.get(f"styles:{user_id}")
@@ -108,6 +123,7 @@ class CacheService:
     def invalidate_user(self, user_id: int) -> None:
         """Clear all cached data for a user (call after memory/style mutations)."""
         self.delete(f"memories:{user_id}")
+        self.delete_pattern(f"memories:{user_id}:*")
         self.delete(f"styles:{user_id}")
 
 

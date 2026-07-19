@@ -9,6 +9,8 @@ from sqlalchemy.orm import Session
 from app.models.memory import Memory
 from app.services.memory_service import (
     _keyword_retrieval,
+    _filter_conflicting_memories,
+    _memory_query_key,
     _time_decay,
     _tokenize_chinese,
     auto_merge_for_user,
@@ -108,19 +110,39 @@ class TestKeywordRetrieval:
         assert m1 in result
         assert m3 in result
 
-    def test_no_match_returns_top_by_importance(self, db: Session):
+    def test_no_match_returns_empty_instead_of_irrelevant_memory(self, db: Session):
         m1 = _make_memory(db, content="AAA", importance=5)
         m2 = _make_memory(db, content="BBB", importance=3)
         result = _keyword_retrieval([m1, m2], "XYZ", limit=1)
-        assert len(result) == 1
+        assert result == []
 
-    def test_empty_keywords_returns_all(self, db: Session):
+    def test_empty_keywords_returns_empty(self, db: Session):
         m1 = _make_memory(db, content="AAA", importance=1)
         m2 = _make_memory(db, content="BBB", importance=5)
         result = _keyword_retrieval([m1, m2], "", limit=2)
-        assert len(result) == 2
-        # Without keywords, returns input list as-is (no reordering)
-        assert result[0].content == m1.content
+        assert result == []
+
+    def test_domain_keywords_match_related_memory(self, db: Session):
+        memory = _make_memory(db, content="用户之前提到项目上线压力很大", importance=4)
+        result = _keyword_retrieval([memory], "项目压力又来了", limit=3)
+        assert result == [memory]
+        assert memory._retrieval_score > 0.5
+        assert "项目" in memory._retrieval_reason
+
+
+class TestMemoryProductSignals:
+    def test_query_cache_key_isolated_by_message(self):
+        assert _memory_query_key("项目压力又来了") == _memory_query_key(" 项目压力又来了 ")
+        assert _memory_query_key("项目压力又来了") != _memory_query_key("今天吃了面")
+
+    def test_conflicting_preference_keeps_newest(self, db: Session):
+        old = _make_memory(db, content="用户喜欢喝咖啡", mem_type="preference")
+        old.updated_at = datetime.now() - timedelta(days=5)
+        newer = _make_memory(db, content="用户不再喜欢喝咖啡", mem_type="preference")
+        newer.updated_at = datetime.now()
+        db.commit()
+
+        assert _filter_conflicting_memories([old, newer]) == [newer]
 
 
 class TestMemoryCRUD:
@@ -169,6 +191,8 @@ class TestSerializeMemory:
         assert "label" in data
         assert "color" in data
         assert "updatedAt" in data
+        assert data["accessCount"] == 0
+        assert 0 <= data["confidence"] <= 1
 
 
 class TestSaveExtractedMemories:
