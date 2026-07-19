@@ -15,7 +15,7 @@ from app.core.sanitize import check_content_safety, sanitize_user_input
 from app.models.conversation import Conversation
 from app.models.memory import Memory
 from app.services.agent_preference_service import get_or_create_agent_preference
-from app.services.conversation_state import get_state
+from app.services.conversation_state import get_state, save_state
 from app.services.llm_service import (
     get_llm_call_count,
     llm_client,
@@ -237,7 +237,7 @@ def create_chat_turn(
 
     # ── Step 1: Structured Agent planning ────────────────────────
     t0 = time.perf_counter()
-    state = get_state(user_id)
+    state = get_state(user_id, db)
     preference = get_or_create_agent_preference(db, user_id=user_id)
     agent_context = AgentContext(
         user_id=user_id,
@@ -246,6 +246,7 @@ def create_chat_turn(
         voice_input=voice_input,
         turn_count=state.turn_count,
         current_topic=state.current_topic,
+        current_stage=state.conversation_stage,
         unresolved_topics=list(state.unresolved_topics),
         recent_strategies=list(state.recent_strategies),
         consecutive_question_count=state.consecutive_question_count,
@@ -410,7 +411,10 @@ def create_chat_turn(
         risk_level=risk_level,
         topic=decision.intent.value,
         strategy=decision.response_strategy.value,
+        stage=decision.conversation_stage.value,
     )
+    save_state(db, state)
+    db.commit()
 
     # ── Step 7: Auto-extract memories ────────────────────────────
     t0 = time.perf_counter()

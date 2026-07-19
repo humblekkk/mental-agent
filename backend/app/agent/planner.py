@@ -185,6 +185,7 @@ def plan_turn(context: AgentContext, *, llm: StructuredLLM) -> AgentDecision:
                     message=context.message,
                     turn_count=context.turn_count,
                     current_topic=context.current_topic,
+                    current_stage=context.current_stage,
                     unresolved_topics="、".join(context.unresolved_topics) or "无",
                     recent_strategies="、".join(context.recent_strategies) or "无",
                     consecutive_question_count=context.consecutive_question_count,

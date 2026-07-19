@@ -9,6 +9,7 @@ from app.services.conversation_state import (
     classify_topic,
     clear_state,
     get_state,
+    save_state,
 )
 
 
@@ -49,6 +50,82 @@ class TestConversationState:
         assert len(state.unresolved_topics) == 0
         assert len(state.recent_strategies) == 0
         assert state.consecutive_question_count == 0
+
+    def test_persisted_state_restores_after_cache_loss(self, db):
+        state = get_state(20, db)
+        state.record_turn(
+            "最近工作压力很大",
+            "这一段确实不容易。",
+            "stress",
+            1,
+            topic="venting",
+            strategy="listen",
+            stage="listening",
+        )
+        save_state(db, state)
+        db.commit()
+        clear_state(20)
+
+        restored = get_state(20, db)
+
+        assert restored.turn_count == 1
+        assert restored.current_topic == "venting"
+        assert restored.conversation_stage == "listening"
+        assert list(restored.recent_strategies) == ["listen"]
+        assert restored.turns[-1].content_preview == "这一段确实不容易。"
+
+    def test_topic_outcomes_are_persisted(self, db):
+        state = get_state(21, db)
+        state.record_turn("工作压力好大", "我先陪你理一理。", "stress", 1, topic="venting")
+        state.record_turn("今天先聊点别的", "好。", "neutral", 0, topic="daily")
+        assert list(state.unresolved_topics) == ["工作压力好大"]
+
+        state.record_turn("这个不想聊，别再提了", "好，我们不再提。", "neutral", 0, topic="daily")
+        save_state(db, state)
+        db.commit()
+        restored = get_state(21, db)
+
+        assert list(restored.unresolved_topics) == []
+        assert restored.topics[-1].status == "avoided"
+
+    def test_expired_persisted_session_keeps_open_topics(self, db):
+        from datetime import datetime, timedelta
+
+        state = get_state(22, db)
+        state.record_turn("最近很焦虑", "我在听。", "stress", 1, topic="venting")
+        state.record_turn("先说点别的", "好。", "neutral", 0, topic="daily")
+        state.last_active = datetime.now() - timedelta(hours=3)
+        save_state(db, state)
+        db.commit()
+
+        restored = get_state(22, db)
+
+        assert restored.turn_count == 0
+        assert len(restored.turns) == 0
+        assert list(restored.unresolved_topics) == ["最近很焦虑"]
+
+    def test_bootstraps_state_from_existing_conversation_history(self, db):
+        from app.models.conversation import Conversation
+
+        db.add_all([
+            Conversation(user_id=23, role="user", content="最近工作压力好大", emotion="stress", risk_level=1),
+            Conversation(
+                user_id=23,
+                role="assistant",
+                content="我在听。",
+                emotion="stress",
+                risk_level=1,
+                agent_strategy="listen",
+            ),
+        ])
+        db.commit()
+
+        restored = get_state(23, db)
+
+        assert restored.turn_count == 1
+        assert restored.current_topic == "venting"
+        assert restored.conversation_stage == "listening"
+        assert list(restored.recent_strategies) == ["listen"]
 
     def test_record_turn_increments_count(self):
         clear_state(2)

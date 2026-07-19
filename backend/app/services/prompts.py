@@ -84,6 +84,7 @@ AGENT_PLANNING_PROMPT = """你是情绪陪伴 Agent 的策略规划器。请分�
 会话信息：
 - 当前轮次：{turn_count}
 - 当前话题：{current_topic}
+- 当前阶段：{current_stage}
 - 未完成话题：{unresolved_topics}
 - 最近策略：{recent_strategies}
 - 连续含问句回复数：{consecutive_question_count}

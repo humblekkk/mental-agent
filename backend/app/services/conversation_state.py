@@ -8,7 +8,12 @@ from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
 from app.core.logging_config import get_logger
+from app.models.conversation import Conversation
+from app.models.conversation_session import ConversationSession
 from app.services.llm_service import llm_client
 from app.services.prompts import TOPIC_CLASSIFY_PROMPT
 
@@ -37,14 +42,25 @@ class TurnRecord:
 
 
 @dataclass
+class TopicRecord:
+    """A topic that may be revisited, resolved, or intentionally avoided."""
+
+    summary: str
+    topic: str
+    status: str = "open"
+    updated_at: datetime = field(default_factory=datetime.now)
+
+
+@dataclass
 class ConversationState:
     """Per-user conversation state."""
 
     user_id: int
     turns: deque[TurnRecord] = field(default_factory=lambda: deque(maxlen=10))
-    unresolved_topics: deque[str] = field(default_factory=lambda: deque(maxlen=5))
+    topics: deque[TopicRecord] = field(default_factory=lambda: deque(maxlen=8))
     recent_strategies: deque[str] = field(default_factory=lambda: deque(maxlen=5))
     current_topic: str = "daily"
+    conversation_stage: str = "opening"
     turn_count: int = 0
     consecutive_question_count: int = 0
     last_active: datetime = field(default_factory=datetime.now)
@@ -57,9 +73,15 @@ class ConversationState:
         risk_level: int,
         topic: str | None = None,
         strategy: str | None = None,
+        stage: str | None = None,
     ) -> None:
         """Record a completed turn."""
         resolved_topic = topic if topic in TOPIC_LABELS else classify_topic(user_msg)
+        previous_user_turn = next(
+            (turn for turn in reversed(self.turns) if turn.role == "user"),
+            None,
+        )
+        self._apply_topic_outcome(user_msg)
         self.turns.append(
             TurnRecord(
                 role="user",
@@ -82,14 +104,19 @@ class ConversationState:
         # Detect topic switch
         prev_topic = self.current_topic
         if resolved_topic != prev_topic and prev_topic in ("venting", "help_seeking"):
-            # User switched away from a deep topic — it may be unresolved
-            summary = f"{TOPIC_LABELS.get(prev_topic, prev_topic)}话题"
-            if summary not in self.unresolved_topics:
-                self.unresolved_topics.append(summary)
+            summary = (
+                previous_user_turn.content_preview[:60]
+                if previous_user_turn
+                else f"{TOPIC_LABELS.get(prev_topic, prev_topic)}话题"
+            )
+            if not any(item.summary == summary for item in self.topics):
+                self.topics.append(TopicRecord(summary=summary, topic=prev_topic))
 
         self.current_topic = resolved_topic
         if strategy:
             self.recent_strategies.append(strategy)
+        if stage:
+            self.conversation_stage = stage
 
         if "？" in assistant_reply or "?" in assistant_reply:
             self.consecutive_question_count += 1
@@ -98,6 +125,25 @@ class ConversationState:
 
         self.turn_count += 1
         self.last_active = datetime.now()
+
+    @property
+    def unresolved_topics(self) -> deque[str]:
+        return deque(
+            (item.summary for item in self.topics if item.status == "open"),
+            maxlen=5,
+        )
+
+    def _apply_topic_outcome(self, message: str) -> None:
+        open_topics = [item for item in self.topics if item.status == "open"]
+        if not open_topics:
+            return
+        latest = open_topics[-1]
+        if any(keyword in message for keyword in ("不想聊", "别再提", "不想说", "换个话题")):
+            latest.status = "avoided"
+            latest.updated_at = datetime.now()
+        elif any(keyword in message for keyword in ("解决了", "处理好了", "已经好了", "没事了")):
+            latest.status = "resolved"
+            latest.updated_at = datetime.now()
 
     def build_context(self) -> str:
         """Build a concise state context string for LLM injection.
@@ -144,19 +190,34 @@ class ConversationState:
             + "\n请根据对话状态自然地调整回应节奏和关注点。"
         )
 
+    def reset_session_rhythm(self) -> None:
+        """Start a fresh session while retaining long-lived topic outcomes."""
+        self.turns.clear()
+        self.recent_strategies.clear()
+        self.current_topic = "daily"
+        self.conversation_stage = "opening"
+        self.turn_count = 0
+        self.consecutive_question_count = 0
+        self.last_active = datetime.now()
 
-# ── In-memory state store ────────────────────────────────────────
 
-# In production, this would be Redis or DB-backed.
-# For now, a simple dict with TTL cleanup.
+# ── State persistence ────────────────────────────────────────────
+
+# Kept only for callers without a database session, primarily isolated unit tests.
 _state_store: dict[int, ConversationState] = {}
 
 
-def get_state(user_id: int) -> ConversationState:
-    """Get or create conversation state for a user.
+def get_state(user_id: int, db: Session | None = None) -> ConversationState:
+    """Load bounded state, starting a fresh rhythm after two inactive hours."""
+    if db is not None:
+        row = db.scalar(
+            select(ConversationSession).where(ConversationSession.user_id == user_id)
+        )
+        state = _state_from_row(row) if row is not None else _state_from_history(db, user_id)
+        if datetime.now() - state.last_active > timedelta(hours=2):
+            state.reset_session_rhythm()
+        return state
 
-    Auto-expires states older than 2 hours (session timeout).
-    """
     state = _state_store.get(user_id)
     if state is None:
         state = ConversationState(user_id=user_id)
@@ -168,9 +229,139 @@ def get_state(user_id: int) -> ConversationState:
     return state
 
 
-def clear_state(user_id: int) -> None:
-    """Explicitly clear conversation state (e.g., user starts new chat)."""
+def save_state(db: Session, state: ConversationState) -> ConversationSession:
+    """Upsert a serializable, size-bounded snapshot for one user."""
+    row = db.scalar(
+        select(ConversationSession).where(ConversationSession.user_id == state.user_id)
+    )
+    if row is None:
+        row = ConversationSession(user_id=state.user_id)
+        db.add(row)
+
+    row.current_topic = state.current_topic
+    row.conversation_stage = state.conversation_stage
+    row.turn_count = state.turn_count
+    row.consecutive_question_count = state.consecutive_question_count
+    row.turns = [
+        {
+            "role": turn.role,
+            "content_preview": turn.content_preview,
+            "topic": turn.topic,
+            "emotion": turn.emotion,
+            "risk_level": turn.risk_level,
+            "timestamp": turn.timestamp.isoformat(),
+        }
+        for turn in list(state.turns)[-10:]
+    ]
+    row.topics = [
+        {
+            "summary": topic.summary,
+            "topic": topic.topic,
+            "status": topic.status,
+            "updated_at": topic.updated_at.isoformat(),
+        }
+        for topic in list(state.topics)[-8:]
+    ]
+    row.recent_strategies = list(state.recent_strategies)[-5:]
+    row.last_active = state.last_active
+    row.updated_at = datetime.now()
+    db.flush()
+    return row
+
+
+def clear_state(user_id: int, db: Session | None = None) -> None:
+    """Explicitly clear both cached and persisted conversation state."""
     _state_store.pop(user_id, None)
+    if db is not None:
+        db.execute(delete(ConversationSession).where(ConversationSession.user_id == user_id))
+        db.flush()
+
+
+def _state_from_row(row: ConversationSession) -> ConversationState:
+    turns = deque(maxlen=10)
+    for raw in row.turns or []:
+        try:
+            turns.append(
+                TurnRecord(
+                    role=str(raw["role"]),
+                    content_preview=str(raw["content_preview"])[:80],
+                    topic=str(raw["topic"]),
+                    emotion=str(raw["emotion"]),
+                    risk_level=int(raw["risk_level"]),
+                    timestamp=datetime.fromisoformat(str(raw["timestamp"])),
+                )
+            )
+        except (KeyError, TypeError, ValueError):
+            logger.warning("conversation_state_turn_skipped", user_id=row.user_id)
+
+    topics = deque(maxlen=8)
+    for raw in row.topics or []:
+        status = str(raw.get("status", "open"))
+        if status not in {"open", "resolved", "avoided"}:
+            status = "open"
+        try:
+            topics.append(
+                TopicRecord(
+                    summary=str(raw["summary"])[:80],
+                    topic=str(raw.get("topic", "daily")),
+                    status=status,
+                    updated_at=datetime.fromisoformat(str(raw["updated_at"])),
+                )
+            )
+        except (KeyError, TypeError, ValueError):
+            logger.warning("conversation_state_topic_skipped", user_id=row.user_id)
+
+    return ConversationState(
+        user_id=row.user_id,
+        turns=turns,
+        topics=topics,
+        recent_strategies=deque((row.recent_strategies or [])[-5:], maxlen=5),
+        current_topic=row.current_topic,
+        conversation_stage=row.conversation_stage,
+        turn_count=row.turn_count,
+        consecutive_question_count=row.consecutive_question_count,
+        last_active=row.last_active,
+    )
+
+
+def _state_from_history(db: Session, user_id: int) -> ConversationState:
+    """Bootstrap users created before state persistence from recent messages."""
+    recent_desc = db.scalars(
+        select(Conversation)
+        .where(Conversation.user_id == user_id)
+        .order_by(Conversation.created_at.desc(), Conversation.id.desc())
+        .limit(10)
+    ).all()
+    conversations = list(reversed(recent_desc))
+    state = ConversationState(user_id=user_id)
+    pending_user: Conversation | None = None
+    stage_by_strategy = {
+        "listen": "listening",
+        "clarify": "exploring",
+        "explore": "exploring",
+        "support": "supporting",
+        "revisit": "exploring",
+        "safety": "safety",
+    }
+    for conversation in conversations:
+        if conversation.role == "user":
+            pending_user = conversation
+            continue
+        if conversation.role != "assistant" or pending_user is None:
+            continue
+        topic = _keyword_topic_hint(pending_user.content) or "daily"
+        strategy = conversation.agent_strategy or "listen"
+        state.record_turn(
+            pending_user.content,
+            conversation.content,
+            pending_user.emotion or conversation.emotion or "neutral",
+            max(pending_user.risk_level or 0, conversation.risk_level or 0),
+            topic=topic,
+            strategy=strategy,
+            stage=stage_by_strategy.get(strategy, "listening"),
+        )
+        pending_user = None
+    return state
 
 
 # ── Topic classification ─────────────────────────────────────────

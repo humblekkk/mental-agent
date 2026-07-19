@@ -45,6 +45,7 @@ class AgentContext(BaseModel):
     voice_input: bool = False
     turn_count: int = Field(default=0, ge=0)
     current_topic: str = "daily"
+    current_stage: str = "opening"
     unresolved_topics: list[str] = Field(default_factory=list)
     recent_strategies: list[str] = Field(default_factory=list)
     consecutive_question_count: int = Field(default=0, ge=0)

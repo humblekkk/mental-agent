@@ -59,6 +59,7 @@ def _sqlite_safe_default(col):
 # Import models to register them with Base
 from app.models.agent_preference import AgentPreference  # noqa: E402,F401
 from app.models.conversation import Conversation  # noqa: E402,F401
+from app.models.conversation_session import ConversationSession  # noqa: E402,F401
 from app.models.emotion_pattern import EmotionPattern  # noqa: E402,F401
 from app.models.feedback import Feedback  # noqa: E402,F401
 from app.models.memory import Memory  # noqa: E402,F401
@@ -109,6 +110,7 @@ def clean_tables():
     # Import models
     from app.models.agent_preference import AgentPreference  # noqa: F401
     from app.models.conversation import Conversation  # noqa: F401
+    from app.models.conversation_session import ConversationSession  # noqa: F401
     from app.models.emotion_pattern import EmotionPattern  # noqa: F401
     from app.models.feedback import Feedback  # noqa: F401
     from app.models.memory import Memory  # noqa: F401
