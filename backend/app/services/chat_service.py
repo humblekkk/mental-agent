@@ -87,6 +87,7 @@ def build_reply(
     strategy_instruction: str = "",
     strategy: ResponseStrategy | None = None,
     response_variant: int = 0,
+    advice_tendency: str = "balanced",
 ) -> str:
     """Generate assistant reply. LLM primary, rule-based fallback."""
 
@@ -107,7 +108,13 @@ def build_reply(
         )
 
     # Rule-based fallback
-    return _rule_reply(emotion, memories, strategy, response_variant)
+    return _rule_reply(
+        emotion,
+        memories,
+        strategy,
+        response_variant,
+        advice_tendency=advice_tendency,
+    )
 
 
 def _llm_reply(
@@ -161,6 +168,8 @@ def _rule_reply(
     memories: list[Memory],
     strategy: ResponseStrategy | None = None,
     response_variant: int = 0,
+    *,
+    advice_tendency: str = "balanced",
 ) -> str:
     """Rule-based fallback reply when LLM is unavailable."""
     if strategy == ResponseStrategy.SAFETY or emotion == "crisis":
@@ -168,6 +177,8 @@ def _rule_reply(
 
     memory_hint = f"我也会记得你之前提到的：{memories[0].content}。" if memories else ""
     if strategy == ResponseStrategy.SUPPORT:
+        if advice_tendency == "ask_first":
+            return f"如果你愿意，我们可以一起想办法。你希望我先陪你理清，还是直接给几个选择？{memory_hint}"
         return f"我们可以先从最卡住的一小部分开始，看看哪一步最容易动起来。{memory_hint}"
     if strategy == ResponseStrategy.CLARIFY:
         return f"我想确认一下，你现在更在意的是事情本身，还是它带给你的感受？{memory_hint}"
@@ -369,6 +380,7 @@ def create_chat_turn(
         strategy_instruction,
         decision.response_strategy,
         decision.response_variant,
+        preference.advice_tendency,
     )
     if is_repetitive_reply(reply, recent_assistant_replies):
         logger.info(
@@ -382,6 +394,7 @@ def create_chat_turn(
             memories,
             decision.response_strategy,
             decision.response_variant,
+            advice_tendency=preference.advice_tendency,
         )
     t_reply = round((time.perf_counter() - t0) * 1000)
 

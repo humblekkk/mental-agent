@@ -78,6 +78,15 @@ class TestAnalyzeMessage:
 
 
 class TestRuleReply:
+    def test_support_fallback_asks_permission_after_preachy_feedback(self):
+        reply = _rule_reply(
+            "stress",
+            [],
+            ResponseStrategy.SUPPORT,
+            advice_tendency="ask_first",
+        )
+        assert "你希望我先陪你理清" in reply
+
     def test_stress_reply(self):
         reply = _rule_reply("stress", [])
         assert len(reply) > 0
@@ -252,6 +261,13 @@ class TestLLMClientRetry:
 
         exc = __import__("json").JSONDecodeError("bad", "{}", 0)
         assert llm_client._should_retry(exc) is False
+
+    def test_placeholder_api_key_is_treated_as_unconfigured(self):
+        from app.core.config import settings
+        from app.services.llm_service import LLMClient
+
+        with patch.object(settings, "llm_api_key", "your-api-key-here"):
+            assert LLMClient().available is False
 
     def test_chat_falls_back_after_max_retries(self):
         """After MAX_RETRIES + 1 attempts all failing, fallback reply is returned."""

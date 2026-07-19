@@ -1,7 +1,7 @@
 """Unified LLM Client for 小陪 Emotion Companion AI.
 
 Supports DeepSeek / Qwen / OpenAI via OpenAI-compatible SDK.
-Includes retry logic for transient errors (timeouts, connection errors).
+Uses a bounded timeout and deterministic fallback for provider failures.
 """
 
 import json
@@ -66,7 +66,7 @@ FALLBACK_EMOTION_RESULT = {
 class LLMClient:
     """Unified wrapper over OpenAI-compatible chat completions."""
 
-    MAX_RETRIES = 2
+    MAX_RETRIES = 0
     RETRY_BASE_DELAY = 1.0  # seconds
 
     def __init__(self) -> None:
@@ -80,13 +80,16 @@ class LLMClient:
             self._client = OpenAI(
                 api_key=settings.llm_api_key or "sk-placeholder",
                 base_url=settings.llm_base_url,
+                timeout=settings.llm_timeout_seconds,
                 max_retries=0,  # We handle retries ourselves
             )
         return self._client
 
     @property
     def available(self) -> bool:
-        return bool(settings.llm_api_key)
+        api_key = settings.llm_api_key.strip()
+        placeholders = {"your-api-key-here", "sk-placeholder", "change-me"}
+        return bool(api_key and api_key.lower() not in placeholders)
 
     # ── Retry helpers ──────────────────────────────────────────
 
@@ -106,8 +109,7 @@ class LLMClient:
     def chat(self, messages: list[dict[str, str]], **kwargs: Any) -> str:
         """Send a chat completion request, return the reply text.
 
-        Retries on transient errors (timeout, connection, 5xx, 429).
-        Falls back to a random pre-written reply on final failure.
+        Falls back to a pre-written reply when the provider fails or times out.
         """
         if not self.available:
             logger.warning("LLM not configured — using fallback reply")
@@ -145,8 +147,7 @@ class LLMClient:
     ) -> dict[str, object]:
         """Send a chat completion with structured JSON output expectation.
 
-        Retries on transient errors. Tries to parse the response as JSON;
-        falls back gracefully.
+        Tries to parse the response as JSON and falls back gracefully.
         """
         if not self.available:
             logger.warning("LLM not configured — returning fallback analysis")

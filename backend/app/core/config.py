@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     llm_api_key: str = Field(default="", description="API key for LLM provider")
     llm_base_url: str = Field(default="https://api.deepseek.com/v1", description="LLM API base URL")
     llm_model: str = Field(default="deepseek-chat", description="LLM model name")
+    llm_timeout_seconds: float = Field(default=10.0, ge=1.0, le=60.0)
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
